@@ -4,7 +4,8 @@ CLI
 The ``deckbook`` command::
 
     deckbook init [FOLDER] [--title T] [--kind book|talk]   start a project
-    deckbook build [-c deckbook.yaml] [-o site]               build the site
+    deckbook build [-c deckbook.yaml] [-o site] [--force-pdf] [--require-pdf]   build the site
+    deckbook pdf [EDITION ...] [-c deckbook.yaml] [--force] [--require-pdf]      typeset PDFs
     deckbook serve [-c deckbook.yaml] [--port 8000] [...]     build, serve and keep rebuilding
 
 License: BSD 3-Clause
@@ -21,6 +22,7 @@ from deckbook import __version__
 from deckbook.auth import Auth, load_auth
 from deckbook.build import BuildError, build_project
 from deckbook.config import CONFIG_NAME, ConfigError, Project, load_project
+from deckbook.pdf import PdfError, ensure_pdf
 from deckbook.scaffold import KINDS, init_project
 from deckbook.snippets import SnippetError
 from deckbook.store import make_store
@@ -59,6 +61,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     _add_config(build)
     build.add_argument('-o', '--out', type=Path, default=None,
                        help='output folder (default: site in the config)')
+    build.add_argument('--force-pdf', action='store_true',
+                       help='typeset the PDFs (pdf: auto) even if their inputs did not change')
+    _add_require(build)
+    pdf_cmd = commands.add_parser('pdf', help='typeset the PDFs of editions with pdf: auto')
+    _add_config(pdf_cmd)
+    pdf_cmd.add_argument('editions', nargs='*', metavar='EDITION',
+                         help='edition ids (default: every edition with a typeset PDF)')
+    pdf_cmd.add_argument('--force', action='store_true',
+                         help='typeset even if the inputs did not change')
+    _add_require(pdf_cmd)
     serve = commands.add_parser('serve', help='build and serve the site, rebuilding on changes')
     _add_config(serve)
     serve.add_argument('--host', default=None, help='interface to bind (default: 127.0.0.1)')
@@ -74,7 +86,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if args.command == 'init':
             return _init(args.folder, args.title, args.kind)
         if args.command == 'build':
-            return _build(args.config, args.out)
+            return _build(args.config, args.out, args.force_pdf, args.require_pdf)
+        if args.command == 'pdf':
+            return _pdf(args.config, args.editions, args.force, args.require_pdf)
         return _serve(args)
     except USER_ERRORS as err:
         print(f'deckbook {args.command}: {err}', file=sys.stderr)
@@ -89,6 +103,12 @@ def _add_config(parser: argparse.ArgumentParser) -> None:
                         help=f'the project config, or its folder (default: {CONFIG_NAME})')
 
 
+def _add_require(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument('--require-pdf', action='store_true',
+                        help='fail if a PDF cannot be made or is out of date (pandoc or typst '
+                             'missing), instead of warning')
+
+
 def _init(folder: Path, title: str, kind: str) -> int:
     written = init_project(folder, title, kind)
     for path in written:
@@ -99,13 +119,37 @@ def _init(folder: Path, title: str, kind: str) -> int:
     return 0
 
 
-def _build(config: Path, out: Optional[Path]) -> int:
+def _build(config: Path, out: Optional[Path], force_pdf: bool = False,
+           require_pdf: bool = False) -> int:
     project = load_project(config)
-    result = build_project(project, out)
+    result = build_project(project, out, force_pdf, require_pdf)
     for warning in result.warnings:
         print(f'warning: {warning}', file=sys.stderr)
     print(result.summary())
     return 0
+
+
+def _pdf(config: Path, edition_ids: Sequence[str], force: bool, require: bool) -> int:
+    project = load_project(config)
+    typeset = [e for e in project.editions if e.pdf_build is not None]
+    unknown = [i for i in edition_ids if i not in {e.id for e in typeset}]
+    if unknown:
+        raise ValueError(f'no edition with a typeset PDF (pdf: auto) called {", ".join(unknown)}'
+                         f' (there are: {", ".join(e.id for e in typeset) or "none"})')
+    status = 0
+    for edition in typeset:
+        if edition_ids and edition.id not in edition_ids:
+            continue
+        try:
+            result = ensure_pdf(project, edition, force, require)
+        except PdfError as err:
+            print(f'deckbook pdf: {err}', file=sys.stderr)
+            status = 1
+            continue
+        if result.message:
+            print(f'warning: {result.message}', file=sys.stderr)
+        print(f'{edition.id}: {result.status}' + (f' -> {result.path}' if result.path else ''))
+    return status
 
 
 def _serve(args: argparse.Namespace) -> int:
