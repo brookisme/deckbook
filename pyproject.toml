@@ -1,21 +1,47 @@
 [project]
 authors = [{name = "brookie", email = "bguzder-williams@berkeley.edu"}]
 name = "deckbook"
-version = "0.2.0"
+dynamic = ["version"]
 description = "Build books, presentations and papers from one folder of markdown."
 readme = "README.md"
 license = "BSD-3-Clause"
 requires-python = ">= 3.11"
 dependencies = ["markdown-it-py>=4.3,<5", "mdit-py-plugins>=0.7,<0.8", "pyyaml>=6"]
 
+keywords = ["markdown", "book", "presentation", "slides", "annotation", "static-site", "katex"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Web Environment",
+  "Intended Audience :: Education",
+  "Intended Audience :: Science/Research",
+  "License :: OSI Approved :: BSD License",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Topic :: Documentation",
+  "Topic :: Text Processing :: Markup :: Markdown",
+]
+
+[project.urls]
+Homepage = "https://brookisme.github.io/deckbook/"
+Documentation = "https://brookisme.github.io/deckbook/"
+Source = "https://github.com/brookisme/deckbook"
+
 [project.optional-dependencies]
 s3 = ["boto3"]
+pdf = ["pymupdf"]
 
 [project.scripts]
 deckbook = "deckbook.cli:main"
 
+[tool.hatch.version]
+path = "src/deckbook/__init__.py"
+pattern = "__version__: str = '(?P<version>[^']+)'"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/deckbook"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src/deckbook", "tests", "README.md", "LICENSE", "pyproject.toml"]
 
 [build-system]
 build-backend = "hatchling.build"
@@ -34,6 +60,11 @@ build = "deckbook build -c docs"
 serve = "deckbook serve -c docs"
 docs = "deckbook build -c docs -o docs/site"
 # remake the example PDF edition's PDF (the example paper, typeset) after changing the paper
+# release: check, bump the version (patch by default; or minor / major / X.Y.Z), tag and push;
+# .github/workflows/publish.yml then publishes the tag to PyPI. --dry-run checks without changing.
+release = "python scripts/release.py"
+# build the sdist and wheel into dist/ and check them (what release does before tagging)
+package = "rm -rf dist && python -m build && twine check --strict dist/*"
 example-pdf = "deckbook pdf -c docs example-paper --force && cp docs/.deckbook/pdf/example-paper.pdf docs/content/example-pdf/clover-or-rye.pdf"
 
 [tool.pixi.dependencies]
@@ -46,6 +77,8 @@ websocket-client = ">=1.9.2,<2"
 pandoc = ">=3.15,<4"
 typst = ">=0.15.1,<0.16"
 pymupdf = ">=1.28.0,<3"
+python-build = ">=1.6.1,<2"
+twine = ">=7.0.0,<8"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
