@@ -1,0 +1,51 @@
+# Serving and hosting
+<!-- result: local files, simple passwords, or a static host -->
+
+## Locally
+
+`deckbook serve` is a single-user server: it builds, serves, rebuilds on changes, and saves
+comments, notes and settings to files in the project. It binds to `127.0.0.1`.
+
+## With passwords
+
+Mark editions `password: true` and set two passwords, in the environment or in a git-ignored
+`auth.yaml` next to the config:
+
+```yaml
+view_password: read-only-password
+comment_password: commenting-password
+session_secret: any-long-random-string
+```
+
+The environment variables `DECKBOOK_VIEW_PASSWORD`, `DECKBOOK_COMMENT_PASSWORD` and
+`DECKBOOK_SESSION_SECRET` take precedence, and `DECKBOOK_AUTH_FILE` points at another file.
+
+- The view password lets a reader see the protected editions without comments.
+- The comment password with a name lets a reader see and write comments, signed with that name.
+  Readers edit and delete only their own.
+- Unprotected editions stay open, and their readers are viewers. Figures and other assets need a
+  login when any edition is protected.
+- Notes and settings stay in each reader's browser.
+- Too many wrong passwords from one address are slowed down. Sessions are signed cookies, and
+  changing a password logs everyone out.
+
+With `--comments-s3 s3://bucket/prefix` (and `boto3` installed), comments are kept in S3, one
+object per comment, for hosts without a lasting disk.
+
+## On a static host
+
+The built site works on any static host, GitHub Pages included. Comments and notes are then kept
+in each reader's browser, and readers can export and import them as files.
+`.github/workflows/pages.yml` in the repository builds this site and publishes it.
+
+## API
+
+| Request | Does |
+|---------|------|
+| `GET /api/comments/<page>` | the page's comments (`<page>`: `01_intro`, or `paper/01_intro` below the root) |
+| `POST /api/comments/<page>` | add one from `{kind, anchor, body}` |
+| `PATCH` / `DELETE /api/comments/<page>/<id>` | change its body, or delete it |
+| `GET` / `PUT /api/notes[?file=x.md]` | read or save a note, with a revision check (409 on conflict) |
+| `GET /api/notes/files` | the note files |
+| `GET` / `PUT /api/settings` | the display settings |
+| `GET /api/session` | whether logins are on, and who is logged in |
