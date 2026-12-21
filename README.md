@@ -10,7 +10,7 @@ gets the same reader:
 - highlights and comments on any selected text;
 - a notes panel (one markdown + LaTeX note for the whole site, with links into the text);
 - a settings panel, A−/A+ text size, and keyboard shortcuts;
-- optionally a print button, a home button, click-to-enlarge figures, a PDF download, and a
+- optionally a print button, a home button, click-to-enlarge figures, a typeset PDF, and a
   *Presentation | Paper* switch between related editions.
 
 `deckbook serve` keeps what readers write in plain files (`comments/`, `notes/`, `settings.json`)
@@ -19,8 +19,9 @@ comment on. The built site is static, so it also works from disk or on GitHub Pa
 reader keeps comments and notes in the browser.
 
 The documentation is itself a deckbook project: [`docs/`](docs/), built by `pixi run docs` and
-published by [`.github/workflows/pages.yml`](.github/workflows/pages.yml). It has three
-editions: the docs, an example book and an example presentation.
+published by [`.github/workflows/pages.yml`](.github/workflows/pages.yml). It has four
+editions: the docs, an example book, and an example presentation with its paper (and the paper's
+typeset PDF).
 
 ## Install
 
@@ -183,8 +184,10 @@ editions:
     appendix_prefix: ''    # before appendix numbers in titles ('App. ' for books)
     intro: …               # markdown for a generated title page (no index.md)
     notebooks: notebooks   # companion notebooks, named on the page whose stem they start with
-    pdf: pdf/paper.pdf     # offer a PDF made elsewhere ("Download PDF")
-    pdf_name: paper.pdf    # its download name
+    pdf: auto              # typeset with pandoc + Typst (see PDF), or
+                           # {engine: typst, layout: my.typ, name: talk.pdf}, or
+                           # the path of a PDF made elsewhere
+    pdf_name: paper.pdf    # download name of a PDF made elsewhere
   - id: paper
     layout: paper
     group: talk
@@ -201,6 +204,33 @@ serve:
 
 Unknown keys and bad values are errors that name the key, for example
 `deckbook.yaml: editions[paper].layout: expected one of book, slides, paper, got 'deck'`.
+
+## PDF
+
+An edition with `pdf: auto` (or `pdf: {engine: typst, layout: my.typ, name: x.pdf}`) gets a
+typeset PDF and a *Download PDF* button. The pipeline:
+
+- The pages, with includes, become one pandoc markdown document. Columns are flattened, boxes
+  become run-in paragraphs, and a paper's sections, figures and tables are numbered as on the
+  web.
+- Pandoc converts it to Typst.
+- Typst lays it out with the bundled `web/pdf/paper.typ`, or your layout, which reads
+  `title.txt` and includes `body.typ`.
+
+Both tools come from conda-forge in the pixi environment.
+
+PDFs are cached in `.deckbook/pdf/` (git-ignored) with a fingerprint of the pages after includes,
+the images they show, the layout, the edition's config and deckbook's version. A build typesets
+an edition again only when the fingerprint changes.
+
+```bash
+deckbook pdf [EDITION ...] [--force]     # typeset what changed (or everything, with --force)
+deckbook build --force-pdf               # build the site, typesetting every PDF
+deckbook build --require-pdf             # fail instead of warning if a PDF can't be made
+```
+
+Without pandoc or Typst the build keeps the last PDF and warns that it is out of date.
+`--require-pdf` (used by the Pages workflow) makes that an error.
 
 ## Serving and passwords
 
@@ -230,7 +260,8 @@ API: `GET|POST /api/comments/<page>`, `PATCH|DELETE /api/comments/<page>/<id>` (
 
 ```text
 deckbook init [FOLDER] [--title TITLE] [--kind book|talk]
-deckbook build [-c CONFIG] [-o OUT]
+deckbook build [-c CONFIG] [-o OUT] [--force-pdf] [--require-pdf]
+deckbook pdf [EDITION ...] [-c CONFIG] [--force] [--require-pdf]
 deckbook serve [-c CONFIG] [--host H] [--port P] [--tries N] [--no-rebuild] [--comments-s3 URL]
 deckbook --version
 ```
