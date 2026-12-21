@@ -28,11 +28,13 @@ typeset PDF), and that PDF as a PDF edition.
 Python 3.11 or later:
 
 ```bash
-pip install .              # from a clone; adds the `deckbook` command
-pip install '.[s3]'        # also boto3, to keep hosted comments in S3
+pip install deckbook          # adds the `deckbook` command
+pip install 'deckbook[s3]'    # also boto3, to keep hosted comments in S3
+pip install 'deckbook[pdf]'   # also PyMuPDF, for PDF figures in `ingest`
 ```
 
-or with [pixi](https://pixi.sh): `pixi install`, then `pixi run deckbook …`. The Python
+In a [pixi](https://pixi.sh) project: `pixi add --pypi deckbook`. To use a local clone instead
+(e.g. while changing deckbook itself): `pixi add --pypi deckbook --path ../deckbook --editable`. The Python
 dependencies are `markdown-it-py`, `mdit-py-plugins` and `pyyaml`. KaTeX and marked are bundled,
 so sites work offline.
 
@@ -367,7 +369,22 @@ same. Errors print one line and exit with status 1.
 pixi run test     # the tests
 pixi run docs     # build docs/ into docs/site
 pixi run serve    # serve the docs, rebuilding as you edit
+pixi run package  # build the sdist and wheel into dist/ and check them
 ```
+
+### Releasing
+
+```bash
+pixi run release              # 0.2.0 -> 0.2.1 (or: minor, major, an explicit X.Y.Z)
+pixi run release --dry-run    # every check, the tests and the build; changes nothing
+```
+
+`release` checks that `main` is clean and up to date, runs the tests, bumps `__version__` in
+`src/deckbook/__init__.py`, builds and checks the package, then commits, tags `vX.Y.Z` and
+pushes. The tag runs `.github/workflows/publish.yml`, which tests and builds again and publishes to
+PyPI with Trusted Publishing, so there is no API token to keep. One-time setup on pypi.org
+(Account > Publishing > Add a new pending publisher): project `deckbook`, owner `brookisme`,
+repository `deckbook`, workflow `publish.yml`, environment `pypi`.
 
 ## How this was made
 
