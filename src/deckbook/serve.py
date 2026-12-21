@@ -3,7 +3,8 @@ Serve
 
 ``deckbook serve``: the built site, and a small JSON API that keeps what readers write.
 
-Locally (no passwords) it is a single-user server: comments go to ``comments/<page>.json``, the
+Locally (no passwords) it is a single-user server: comments go to
+``comments/<edition id>/<page>.json``, the
 note to ``notes/notes.md`` (or another file there, from the reader's file menu), and the display
 settings to ``settings.json``. Before each page it checks the content and the config for
 changes and rebuilds first; a failed build shows its error in place of the page.
@@ -16,8 +17,8 @@ With passwords set (:mod:`deckbook.auth`) and editions marked ``password: true``
 - only commenters read and write comments, and edit or delete only their own;
 - the notes and settings APIs are off (each reader's browser keeps them instead).
 
-API (``<page>`` is a page stem, under its edition's folder for editions below the site root:
-``paper/04_models``):
+API (``<page>`` is ``<edition id>/<page stem>``, e.g. ``paper/04_models``, for every edition; a
+PDF edition's one page is named after its PDF):
 
 - ``GET    /api/session``: ``{"auth": bool, "role": ..., "name": ...}``;
 - ``GET    /api/comments/<page>``: the page's comments;
@@ -398,13 +399,11 @@ class _Handler(SimpleHTTPRequestHandler):
                          close=method not in ('GET', 'HEAD'))
             return
         parts = rest.split('/')
-        editions = {e.path: e for e in self.project.editions}
-        if len(parts) > 1 and parts[0] in editions and parts[0]:
+        edition = next((e for e in self.project.editions if e.id == parts[0]), None)
+        if len(parts) > 1:
             parts = [f'{parts[0]}/{parts[1]}', *parts[2:]]
-        folder = parts[0].split('/')[0] if '/' in parts[0] else ''
-        edition = editions.get(folder)
-        if edition is None or not edition.on('comments') or len(parts) > 2 \
-                or (len(parts) == 2 and not parts[1]):
+        if edition is None or not edition.on('comments') or len(parts) > 2 or '/' not in \
+                parts[0] or (len(parts) == 2 and not parts[1]):
             self._refuse(HTTPStatus.NOT_FOUND, 'not found')
             return
         if method in ('POST', 'PATCH', 'DELETE') and not self._same_origin():
