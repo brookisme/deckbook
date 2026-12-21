@@ -1,0 +1,46 @@
+[project]
+authors = [{name = "brookie", email = "bguzder-williams@berkeley.edu"}]
+name = "deckbook"
+version = "0.1.0"
+description = "Build books, presentations and papers from one folder of markdown."
+readme = "README.md"
+license = "BSD-3-Clause"
+requires-python = ">= 3.11"
+dependencies = ["markdown-it-py>=4.3,<5", "mdit-py-plugins>=0.7,<0.8", "pyyaml>=6"]
+
+[project.optional-dependencies]
+s3 = ["boto3"]
+
+[project.scripts]
+deckbook = "deckbook.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/deckbook"]
+
+[build-system]
+build-backend = "hatchling.build"
+requires = ["hatchling"]
+
+[tool.pixi.workspace]
+channels = ["conda-forge"]
+platforms = ["osx-arm64", "linux-64", "osx-64"]
+
+[tool.pixi.pypi-dependencies]
+deckbook = { path = ".", editable = true }
+
+[tool.pixi.tasks]
+test = "pytest"
+build = "deckbook build -c docs"
+serve = "deckbook serve -c docs"
+docs = "deckbook build -c docs -o docs/site"
+
+[tool.pixi.dependencies]
+python = "3.12.*"
+markdown-it-py = ">=4.3,<5"
+mdit-py-plugins = ">=0.7,<0.8"
+pyyaml = ">=6"
+pytest = ">=9.2.0,<10"
+websocket-client = ">=1.9.2,<2"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
