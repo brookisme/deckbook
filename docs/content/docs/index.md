@@ -6,8 +6,9 @@ notes panel, adjustable text, keyboard shortcuts and, for a talk, a switch betwe
 and the paper. `deckbook serve` keeps what readers write in plain files, and with simple
 passwords it can host a draft for others to comment on.
 
-This site is itself a deckbook project (`docs/` in the repository). It has three editions:
-these docs, an [example book](example-book/index.html) and an
-[example presentation](example-talk/index.html).
+This site is itself a deckbook project (`docs/` in the repository). It has four editions: these
+docs, an [example book](example-book/index.html), and an
+[example presentation](example-talk/index.html) with its [paper](example-paper/index.html),
+which has a typeset PDF.
 
 {{overview}}
