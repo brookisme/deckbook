@@ -2,7 +2,8 @@
 
 ```text
 deckbook init [FOLDER] [--title TITLE] [--kind book|talk]
-deckbook build [-c CONFIG] [-o OUT]
+deckbook build [-c CONFIG] [-o OUT] [--force-pdf] [--require-pdf]
+deckbook pdf [EDITION ...] [-c CONFIG] [--force] [--require-pdf]
 deckbook serve [-c CONFIG] [--host H] [--port P] [--tries N] [--no-rebuild] [--comments-s3 URL]
 deckbook --version
 ```
