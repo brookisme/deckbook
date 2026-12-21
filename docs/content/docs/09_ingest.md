@@ -1,5 +1,5 @@
 # Ingest
-<!-- result: a paper from arXiv, LaTeX or PDF as a new edition, for personal reading -->
+<!-- result: a paper from arXiv or its LaTeX source as a new edition, for personal reading -->
 
 ::: warning Personal reading only
 An ingested paper is someone else's work. Keep it for your own reading. Do not publish it, or
@@ -12,8 +12,11 @@ redistribution only under the licence they were posted with, and some allow none
 ```bash
 deckbook ingest 2101.01234 --name gp-review              # an arXiv id (or arxiv.org URL)
 deckbook ingest paper-src.tar.gz --name gp-review        # a LaTeX .zip, .tar.gz or folder
-deckbook ingest paper.pdf --name gp-review               # a PDF with no LaTeX source
 ```
+
+PDFs are not ingested: `deckbook ingest x.pdf` stops with a message, as does an arXiv paper
+whose only source is its PDF. To read and annotate a PDF as it is, use a
+[PDF edition](10_pdf_edition.html).
 
 Options:
 
@@ -75,36 +78,3 @@ Macros defined with `\newcommand` are expanded by pandoc.
 
 What is not converted: TikZ and other figures drawn in LaTeX (their caption is kept and they are
 marked), page references, and references to theorems and other labelled environments (marked).
-
-## From a PDF
-
-When there is no LaTeX source (a `.pdf`, or an arXiv paper whose only source is a PDF),
-deckbook reads the PDF itself.
-
-With **docling** it gets headings, tables, pictures, and equations as LaTeX. docling and its
-models are large, so they live in a separate pixi environment, `ingest`:
-
-```bash
-pixi run -e ingest deckbook ingest paper.pdf --name gp-review
-```
-
-The first run downloads docling's models. A formula docling could not read is marked for
-checking.
-
-Without docling (the default environment), a **PyMuPDF fallback** does what it can:
-
-- It finds headings by font size and boldness, and by numbers like `2` / `2.1`.
-- It joins paragraphs, undoing hyphenation at line ends.
-- It drops running headers and page numbers.
-- It saves embedded images as `fig1.png`, `fig2.png`, ..., with "Figure N" captions.
-
-It recovers no equations and no tables, and marks every page for checking. The report says
-when the fallback was used. If docling fails on a PDF, the fallback is used too, and the report
-gives the error.
-
-Either way:
-
-- numbered headings lose their numbers (deckbook numbers pages itself);
-- an *Abstract* heading becomes the abstract;
-- lettered headings after numbered ones (`A Proofs`), or an *Appendix* heading, start the
-  appendix.
