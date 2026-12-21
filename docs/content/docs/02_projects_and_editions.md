@@ -24,7 +24,8 @@ number: a book, a presentation of it, a paper, a short version. Each has its own
 - **source** folder under `content/` (default: its id);
 - **path** in the built site (`''` for the site root; with several editions the default is its
   id);
-- **layout**: `book`, `slides` or `paper`;
+- **layout**: `book`, `slides` or `paper`, or `pdf` for an existing PDF read and annotated as
+  it is (see [PDF edition](10_pdf_edition.html));
 - **title**, **label** and **features**.
 
 ```yaml
