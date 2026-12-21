@@ -18,8 +18,8 @@ Each feature is on or off for the whole project (`features:`) and can be changed
 | `figure_zoom` | off | click an image to see it full-window |
 | `password` | off | `deckbook serve` asks for a login for this edition (see [Serving](07_serving_and_hosting.html)) |
 
-An edition can also offer a PDF made elsewhere: `pdf: out/paper.pdf` adds a *Download PDF*
-button (`pdf_name` sets the downloaded file's name).
+An edition with `pdf:` offers a PDF with a *Download PDF* button: one deckbook typesets
+(`pdf: auto`, see [PDF](08_pdf.html)) or one made elsewhere (`pdf: out/paper.pdf`).
 
 ## Where things are kept
 
