@@ -24,6 +24,7 @@ comments/
 notes/
 settings.json
 auth.yaml
+.deckbook/
 """
 BOOK_CONFIG: str = """# deckbook project: the deckbook README lists every option
 title: {title}
