@@ -40,10 +40,8 @@ Some commands need more tools:
 
 - `pdf`: `pandoc` and `typst`.
 - `ingest`: `pandoc` and `pymupdf`.
-- `ingest` of a PDF: optionally `docling`.
 
-The pixi default environment has pandoc, Typst and PyMuPDF (all from conda-forge). docling is in
-a separate `ingest` environment (`pixi install -e ingest`, about 2 GB).
+The pixi environment has pandoc, Typst and PyMuPDF (all from conda-forge).
 
 ## Quick start
 
@@ -262,7 +260,7 @@ Without pandoc or Typst the build keeps the last PDF and warns that it is out of
 > commit it to a public repository, unless its licence allows that.
 
 `deckbook ingest SOURCE --name NAME [--layout paper] [--force]` turns a paper into a new
-edition. SOURCE is an arXiv id or URL, a LaTeX `.zip`/`.tar.gz`/folder, or a PDF. The command
+edition. SOURCE is an arXiv id or URL, or a LaTeX `.zip`/`.tar.gz`/folder. The command
 writes:
 
 - one page per top-level section in `content/NAME/`;
@@ -282,16 +280,8 @@ From LaTeX, deckbook inlines `\input`s and then makes deckbook's paper syntax:
 Pandoc converts the rest. PDF figures are rendered to PNG with PyMuPDF. See the docs' *Ingest*
 page for details.
 
-From a PDF (no LaTeX source), deckbook uses docling, which recovers headings, tables, figures and
-equations as LaTeX. docling is large, so it lives in its own pixi environment:
-
-```bash
-pixi run -e ingest deckbook ingest paper.pdf --name bob
-```
-
-In the default environment, a PyMuPDF fallback splits the text on headings and saves the
-embedded images. It recovers no equations or tables, and it marks every page and says so in the
-report.
+PDFs are not ingested: `deckbook ingest x.pdf` says so. To read and annotate a PDF as it is, use
+a `layout: pdf` edition.
 
 ## Serving and passwords
 
