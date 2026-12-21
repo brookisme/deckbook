@@ -19,9 +19,13 @@ Two backends:
 - :class:`S3Store`: ``s3://<bucket>/<prefix>/<page>/<id>.json``, one object per comment, for a
   hosted server without a lasting disk (needs ``boto3``).
 
-A page id is the page's file stem (``04_plot_models``) for an edition at the site root, and the
-stem under the edition's folder otherwise (``paper/04_plot_models``): ``<dir>/paper/<page>.json``
-locally and ``<prefix>/paper/<page>/<id>.json`` in S3, so editions keep separate comments.
+A page id is ``<edition id>/<page stem>`` (``paper/04_plot_models``) for every edition, the one
+at the site root included: ``<dir>/paper/04_plot_models.json`` locally and
+``<prefix>/paper/04_plot_models/<id>.json`` in S3, so editions keep separate comments. A PDF
+edition has one page, named after its PDF (``reading/smith2020``).
+
+Comments stored before that (page ids ``<stem>`` at the root and ``<edition path>/<stem>``
+elsewhere) are moved by :func:`migrate_local` and :meth:`S3Store.migrate`.
 
 License: BSD 3-Clause
 """
@@ -36,7 +40,7 @@ import threading
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Optional, Protocol
+from typing import Any, Optional, Protocol, Sequence
 
 
 #
@@ -45,6 +49,7 @@ from typing import Any, Optional, Protocol
 PAGE_ID_RE: re.Pattern[str] = re.compile(r'^(?:[a-z0-9][a-z0-9_-]{0,63}/)?[A-Za-z0-9_-]{1,64}$')
 COMMENT_ID_RE: re.Pattern[str] = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
 REQUIRED_ANCHOR_KEYS: tuple[str, ...] = ('exact', 'prefix', 'suffix')
+MAX_PDF_PAGE: int = 100_000
 COMMENT_KINDS: tuple[str, ...] = ('comment', 'highlight')
 MAX_BODY_CHARS: int = 20_000
 MAX_ANCHOR_CHARS: int = 5_000
@@ -177,7 +182,7 @@ def new_comment(data: Any, author: Optional[str] = None) -> dict[str, Any]:
     comment: dict[str, Any] = {
         'id': uuid.uuid4().hex,
         'kind': data.get('kind', 'comment'),
-        'anchor': {key: anchor[key] for key in REQUIRED_ANCHOR_KEYS},
+        'anchor': {key: anchor[key] for key in (*REQUIRED_ANCHOR_KEYS, 'page') if key in anchor},
         'body': data['body'],
         'created': now,
         'updated': now,
@@ -350,6 +355,64 @@ class S3Store:
         self.client.delete_object(Bucket=self.bucket, Key=self._key(page_id, comment_id))
         return True
 
+    def migrate(self, editions: Sequence[tuple[str, str]], dry_run: bool = False) -> list[str]:
+        """Move comments stored under old page ids to ``<edition id>/<stem>``.
+
+        Keys ``<prefix>/<stem>/<id>.json`` belong to the root edition (``path ''``), and keys
+        ``<prefix>/<path>/<stem>/<id>.json`` to the edition with that path, when its path is not
+        its id. Each comment is copied, then the old key deleted; a comment whose new key
+        exists is left where it is.
+
+        Args:
+            editions: ``(id, path)`` of each edition.
+            dry_run: Only report what would move.
+
+        Returns:
+            One message per comment moved or left.
+        """
+        moves = _legacy_folders(editions)
+        base = f'{self.prefix}/' if self.prefix else ''
+        messages: list[str] = []
+        for key in self._all_keys():
+            parts = key[len(base):].split('/')
+            old_folder = '' if len(parts) == 2 else parts[0] if len(parts) == 3 else None
+            if old_folder is None or old_folder not in moves or not parts[-1].endswith('.json'):
+                continue
+            target = f'{base}{moves[old_folder]}/{"/".join(parts[-2:])}'
+            if self._exists(target):
+                messages.append(f'left {key}: {target} exists')
+                continue
+            messages.append(f'{"would move" if dry_run else "moved"} {key} -> {target}')
+            if not dry_run:
+                body = self.client.get_object(Bucket=self.bucket, Key=key)['Body'].read()
+                self.client.put_object(Bucket=self.bucket, Key=target, Body=body,
+                                       ContentType='application/json')
+                self.client.delete_object(Bucket=self.bucket, Key=key)
+        return messages
+
+    def _all_keys(self) -> list[str]:
+        keys: list[str] = []
+        token: Optional[str] = None
+        while True:
+            kwargs: dict[str, Any] = {'Bucket': self.bucket,
+                                      'Prefix': f'{self.prefix}/' if self.prefix else ''}
+            if token:
+                kwargs['ContinuationToken'] = token
+            response = self.client.list_objects_v2(**kwargs)
+            keys += [item['Key'] for item in response.get('Contents', [])]
+            if not response.get('IsTruncated'):
+                return keys
+            token = response.get('NextContinuationToken')
+
+    def _exists(self, key: str) -> bool:
+        try:
+            self.client.get_object(Bucket=self.bucket, Key=key)
+        except Exception as err:  # noqa: BLE001 (boto3 raises its own ClientError types)
+            if _is_missing(err):
+                return False
+            raise
+        return True
+
     def _key(self, page_id: str, comment_id: str) -> str:
         name = f'{validate_page_id(page_id)}/{comment_id}.json' if comment_id \
             else f'{validate_page_id(page_id)}/'
@@ -366,6 +429,48 @@ class S3Store:
             return validate_comment(json.loads(response['Body'].read().decode('utf-8')), key)
         except (json.JSONDecodeError, UnicodeDecodeError, CommentError) as err:
             raise CommentError(f'{key} is not a valid comment: {err}') from err
+
+
+def migrate_local(directory: Path, editions: Sequence[tuple[str, str]],
+                  dry_run: bool = False) -> list[str]:
+    """Move local comment files stored under old page ids to ``<edition id>/<stem>.json``.
+
+    ``<dir>/<stem>.json`` belongs to the root edition (``path ''``) and goes to
+    ``<dir>/<root id>/``; ``<dir>/<path>/<stem>.json`` goes to ``<dir>/<id>/`` for an edition
+    whose path is not its id. A file whose target exists is left where it is (with a message),
+    never merged or overwritten.
+
+    Args:
+        directory: The comments folder.
+        editions: ``(id, path)`` of each edition.
+        dry_run: Only report what would move.
+
+    Returns:
+        One message per file moved or left.
+    """
+    directory = Path(directory)
+    messages: list[str] = []
+    if not directory.is_dir():
+        return messages
+    for old_folder, new_folder in _legacy_folders(editions).items():
+        source = directory / old_folder if old_folder else directory
+        if not source.is_dir():
+            continue
+        for path in sorted(source.glob('*.json')):
+            target = directory / new_folder / path.name
+            shown = f'{directory.name}/{path.relative_to(directory)}'
+            if target.exists():
+                messages.append(f'left {shown}: {directory.name}/{new_folder}/{path.name} '
+                                'exists')
+                continue
+            messages.append(f'{"would move" if dry_run else "moved"} {shown} -> '
+                            f'{directory.name}/{new_folder}/{path.name}')
+            if not dry_run:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                path.rename(target)
+        if old_folder and not dry_run and source.is_dir() and not any(source.iterdir()):
+            source.rmdir()
+    return messages
 
 
 def parse_s3_url(url: str) -> tuple[str, str]:
@@ -421,8 +526,21 @@ def _check_content(item: dict[str, Any], where: str) -> None:
                            f'{", ".join(REQUIRED_ANCHOR_KEYS)}')
     if any(len(anchor[k]) > MAX_ANCHOR_CHARS for k in REQUIRED_ANCHOR_KEYS):
         raise CommentError(f'{where}: anchor text is longer than {MAX_ANCHOR_CHARS} characters')
+    page = anchor.get('page')
+    if page is not None and (not isinstance(page, int) or isinstance(page, bool)
+                             or not 1 <= page <= MAX_PDF_PAGE):
+        raise CommentError(f'{where}: anchor "page" must be a page number')
     if 'author' in item and not isinstance(item['author'], str):
         raise CommentError(f'{where}: "author" must be a string')
+
+
+def _legacy_folders(editions: Sequence[tuple[str, str]]) -> dict[str, str]:
+    """``{old folder: edition id}`` for the editions whose comments must move: the root edition
+    (old folder ``''``) and editions whose path is not their id. A path that is also another
+    edition's id is ambiguous and is not moved."""
+    ids = {edition_id for edition_id, _ in editions}
+    return {path: edition_id for edition_id, path in editions
+            if path != edition_id and (not path or path not in ids)}
 
 
 def _is_missing(err: Exception) -> bool:
