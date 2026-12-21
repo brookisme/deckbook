@@ -38,6 +38,10 @@ The built site works on any static host, GitHub Pages included. Comments and not
 in each reader's browser, and readers can export and import them as files.
 `.github/workflows/pages.yml` in the repository builds this site and publishes it.
 
+Every build writes an empty `.nojekyll` file at the site's root. Without it, GitHub Pages
+deployed from a branch (rather than by an Actions workflow) runs Jekyll, which drops files and
+folders whose names start with `_`.
+
 ## API
 
 | Request | Does |
