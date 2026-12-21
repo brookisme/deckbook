@@ -17,6 +17,9 @@
  * - `DeckNotes.insertSelection(range)` puts selected book text (math as its TeX source) into the
  *   note, and `DeckNotes.insertLink(range)` links to the section(s) holding it: at the editor's
  *   caret if the panel is open, or at the end if it is closed.
+ * - `[p. 12](#reading:p12)` links to page 12 of the PDF edition `reading` (from any edition;
+ *   PAGE.pdfs knows where each PDF edition is). In that edition it scrolls the PDF.
+ *   `DeckNotes.insertInline(text)` puts such a link (or any inline text) into the note.
  * - `DeckNotes.syncTo(num)` scrolls the note to its heading for book position `num`, or to the
  *   closest numbered heading before it in book order.
  *
@@ -79,6 +82,9 @@
   /** Elements that start a new paragraph when quoting a selection. */
   const BLOCK_TAGS = new Set(['P', 'LI', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'PRE',
     'TABLE', 'TR', 'UL', 'OL', 'DIV', 'FIGURE', 'FIGCAPTION', 'SECTION', 'ARTICLE']);
+
+  /** `#reading:p12`: page 12 of the PDF edition `reading`. */
+  const PDF_LINK_RE = /^([a-z0-9][a-z0-9_-]*):p(\d+)$/;
 
   const SECTIONS = window.BOOK_SECTIONS || {order: [], items: {}};
   const ORDER_INDEX = new Map(SECTIONS.order.map((num, i) => [num, i]));
@@ -359,7 +365,18 @@
         continue;
       }
       const num = decodeURIComponent(href.slice(1));
-      if (SECTIONS.items[num]) {
+      const pdf = PDF_LINK_RE.exec(num);
+      if (pdf && pdf[1] in PAGE.pdfs) {
+        a.classList.add('note-link', 'pdf-link');
+        a.dataset.pdf = pdf[1];
+        a.dataset.pdfPage = pdf[2];
+        a.href = `${PAGE.root}${PAGE.pdfs[pdf[1]]}index.html#page=${pdf[2]}`;
+        if (!a.textContent.trim()) a.textContent = `p. ${pdf[2]}`;
+      } else if (pdf) {
+        a.classList.add('note-missing');
+        a.title = `No PDF edition called ${pdf[1]}`;
+        if (!a.textContent.trim()) a.textContent = href;
+      } else if (SECTIONS.items[num]) {
         a.classList.add('note-link');
         a.dataset.target = num;
         a.href = urlFor_(num);
@@ -370,6 +387,17 @@
         if (!a.textContent.trim()) a.textContent = href;
       }
     }
+  }
+
+  /** Follows a PDF page link: scrolls this PDF edition, or saves the note and opens the PDF. */
+  async function openPdfLink_(a) {
+    if (window.DeckPdf && window.DeckPdf.edition === a.dataset.pdf) {
+      window.DeckPdf.goToPage(Number(a.dataset.pdfPage));
+      history.replaceState(null, '', `#page=${a.dataset.pdfPage}`);
+      return;
+    }
+    await Promise.race([flush(), new Promise((resolve) => setTimeout(resolve, 2000))]);
+    location.href = a.href;
   }
 
   /** Makes a numbered heading of the rendered note a link to its place in the book. */
@@ -456,7 +484,7 @@
         return;
       }
       if (node.tagName === 'BR') {
-        parts.push(BREAK);
+        parts.push(node.closest('.textLayer') ? ' ' : BREAK);  // a PDF line end is a space
         return;
       }
       const block = BLOCK_TAGS.has(node.tagName);
@@ -1163,6 +1191,10 @@
       }
       if (!a.classList.contains('note-link') || ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
       ev.preventDefault();
+      if (a.dataset.pdf) {
+        openPdfLink_(a);
+        return;
+      }
       if (window.DeckNav) window.DeckNav.goTo(a.dataset.target, {flash: true});
       else location.href = a.href;
     });
@@ -1346,6 +1378,7 @@
   }
 
   window.DeckNotes = {isOpen, open, close, toggle, toggleMode, flush, syncTo, syncAfterNavigation,
-    insertSelection, insertLink, printHtml: printHtml_, pickHeading, headingNumber: headingNumber_};
+    insertSelection, insertLink, insertInline: (text) => insertInline_(text, isOpen()),
+    printHtml: printHtml_, pickHeading, headingNumber: headingNumber_};
   init();
 })();
