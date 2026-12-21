@@ -1,7 +1,7 @@
 # Seeds and soil
 <!-- result: clover came up more often than rye grass -->
 
-<<INSERT shared/disclaimer.md>>
+[[include: shared/disclaimer.md]]
 
 This example book follows four small plots through one growing season. It is here to show the
 **book** layout: a contents sidebar, numbered chapters and appendices, boxes, maths, and the
@@ -12,7 +12,7 @@ reader's comments, notes and settings.
 Each plot was sown with 200 seeds of one species. The same table appears in the example
 presentation, because both insert it from `content/shared/plots.md`:
 
-<<INSERT shared/plots.md>>
+[[include: shared/plots.md]]
 
 ::: note Why four plots?
 Two plots per species is the smallest design that says anything about the spread within a
