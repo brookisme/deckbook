@@ -15,8 +15,10 @@ from typing import Any, Callable, Iterator, Optional
 
 import pytest
 
+import deckbook.serve
 from deckbook.auth import Auth
 from deckbook.build import build_project
+from deckbook.cli import main
 from deckbook.config import load_project
 from deckbook.serve import Rebuilder, edition_for, make_server, needs_session, watched_paths
 
@@ -246,3 +248,68 @@ def test_pages_rebuild_and_show_build_errors(make_project: Callable[..., Path]) 
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_comments_are_kept_per_edition_id(make_project: Callable[..., Path]) -> None:
+    config = ('title: T\neditions:\n  - id: book\n    path: ""\n    source: paper\n'
+              '  - id: talk\n    path: slides\n    source: slides\n')
+    root = make_project(config)
+    project = load_project(root)
+    build_project(project)
+    page = (root / 'site/01_intro.html').read_text()
+    assert 'data-page="01_intro"' in page and 'data-comments="book/01_intro"' in page
+    assert 'data-comments="talk/01_intro"' in (root / 'site/slides/01_intro.html').read_text()
+    server = make_server(project, port=0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        client = Client(server.server_address[1])
+        for page_id in ('book/01_intro', 'talk/01_intro'):
+            status, _ = client.json('POST', f'/api/comments/{page_id}',
+                                    {'anchor': {**ANCHOR, 'page': 2}, 'body': page_id})
+            assert status == 201
+            assert (root / f'comments/{page_id}.json').is_file()
+        stored = client.json('GET', '/api/comments/talk/01_intro')[1]
+        assert stored[0]['anchor']['page'] == 2
+        for path in ('/api/comments/01_intro', '/api/comments/slides/01_intro',
+                     '/api/comments/book', '/api/comments/book/'):
+            assert client.json('GET', path)[0] in (400, 404), path
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_cli_migrates_comments(make_project: Callable[..., Path],
+                               capsys: pytest.CaptureFixture[str]) -> None:
+    config = 'title: T\neditions:\n  - id: book\n    path: ""\n    source: paper\n'
+    root = make_project(config)
+    old = root / 'comments/01_intro.json'
+    old.parent.mkdir()
+    old.write_text('[]')
+    assert main(['migrate-comments', '-c', str(root), '--dry-run']) == 0
+    assert 'would move comments/01_intro.json -> comments/book/01_intro.json' in \
+        capsys.readouterr().out and old.exists()
+    assert main(['migrate-comments', '-c', str(root)]) == 0
+    assert '1 moved, 0 left in place' in capsys.readouterr().out
+    assert (root / 'comments/book/01_intro.json').is_file() and not old.exists()
+    old.write_text('[]')
+    assert main(['migrate-comments', '-c', str(root)]) == 0
+    assert '(their targets exist: merge them by hand)' in capsys.readouterr().out
+    assert old.exists()
+
+
+def test_serve_migrates_at_startup(make_project: Callable[..., Path],
+                                   monkeypatch: pytest.MonkeyPatch,
+                                   capsys: pytest.CaptureFixture[str]) -> None:
+    def stop(*_: Any, **__: Any) -> None:
+        raise ValueError('stopped before serving')
+    monkeypatch.setattr(deckbook.serve, 'make_server', stop)
+    root = make_project('title: T\neditions:\n  - id: book\n    path: ""\n    source: paper\n')
+    (root / 'comments/book').mkdir(parents=True)
+    (root / 'comments/01_intro.json').write_text('[]')
+    (root / 'comments/02_more.json').write_text('[]')
+    (root / 'comments/book/02_more.json').write_text('[{"keep": 1}]')
+    assert main(['serve', '-c', str(root), '--no-rebuild']) == 1
+    out = capsys.readouterr().out
+    assert 'comments: moved comments/01_intro.json -> comments/book/01_intro.json' in out
+    assert 'comments: left comments/02_more.json: comments/book/02_more.json exists' in out
+    assert (root / 'comments/book/02_more.json').read_text() == '[{"keep": 1}]'
