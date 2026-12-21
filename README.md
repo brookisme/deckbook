@@ -232,6 +232,32 @@ deckbook build --require-pdf             # fail instead of warning if a PDF can'
 Without pandoc or Typst the build keeps the last PDF and warns that it is out of date.
 `--require-pdf` (used by the Pages workflow) makes that an error.
 
+## Ingest
+
+> **Personal reading only.** An ingested paper is someone else's work. Do not publish it, or
+> commit it to a public repository, unless its licence allows that.
+
+`deckbook ingest SOURCE --name NAME [--layout paper] [--force]` turns a paper into a new
+edition. SOURCE is an arXiv id or URL, a LaTeX `.zip`/`.tar.gz`/folder, or a PDF. The command
+writes:
+
+- one page per top-level section in `content/NAME/`;
+- the figures in `content/figures/NAME/`;
+- an edition in `deckbook.yaml`, added as text so its comments stay.
+
+It refuses to overwrite without `--force`. It prints a report of the pages, the figures and every
+spot marked `<!-- ingest: check ... -->`.
+
+From LaTeX, deckbook inlines `\input`s and then makes deckbook's paper syntax:
+
+- `\ref`, `\autoref` and `\cref` become `@sec:`/`@fig:`/`@tab:` references;
+- equations become `$$ … \tag{n} $$` with the paper's numbers, and `\eqref` becomes `(n)`;
+- figures become `![…](…){#fig:x}` plus a caption, and tables get `Table:` captions;
+- citations go through pandoc's citeproc (with a `.bib`) or become `[n]` (with a `.bbl`).
+
+Pandoc converts the rest. PDF figures are rendered to PNG with PyMuPDF. See the docs' *Ingest*
+page for details.
+
 ## Serving and passwords
 
 `deckbook serve` builds, serves, rebuilds before a page whenever the content or config changed
@@ -262,6 +288,7 @@ API: `GET|POST /api/comments/<page>`, `PATCH|DELETE /api/comments/<page>/<id>` (
 deckbook init [FOLDER] [--title TITLE] [--kind book|talk]
 deckbook build [-c CONFIG] [-o OUT] [--force-pdf] [--require-pdf]
 deckbook pdf [EDITION ...] [-c CONFIG] [--force] [--require-pdf]
+deckbook ingest SOURCE --name NAME [-c CONFIG] [--layout paper|book|slides] [--force]
 deckbook serve [-c CONFIG] [--host H] [--port P] [--tries N] [--no-rebuild] [--comments-s3 URL]
 deckbook --version
 ```
