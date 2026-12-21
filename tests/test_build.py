@@ -168,7 +168,7 @@ def test_links_into_other_editions_are_not_checked(tmp_path: Path) -> None:
 
 def test_missing_snippet_stops_the_build(tmp_path: Path) -> None:
     (tmp_path / 'content').mkdir()
-    (tmp_path / 'content/01_a.md').write_text('# A\n<<INSERT shared/x.md>>\n')
+    (tmp_path / 'content/01_a.md').write_text('# A\n[[include: shared/x.md]]\n')
     project = parse_project({'title': 'T', 'editions': [{'id': 'e', 'source': '.'}]}, tmp_path)
     with pytest.raises(SnippetError, match='01_a.md:2'):
         build_project(project)
