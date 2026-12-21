@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from deckbook import __version__
 from deckbook.cli import main
 from deckbook.config import load_project
 from deckbook.scaffold import init_project
@@ -54,4 +55,4 @@ def test_errors_are_one_line(tmp_path: Path, capsys: pytest.CaptureFixture[str])
 def test_version(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit):
         main(['--version'])
-    assert 'deckbook 0.1.0' in capsys.readouterr().out
+    assert f'deckbook {__version__}' in capsys.readouterr().out
