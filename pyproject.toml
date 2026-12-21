@@ -33,6 +33,8 @@ test = "pytest"
 build = "deckbook build -c docs"
 serve = "deckbook serve -c docs"
 docs = "deckbook build -c docs -o docs/site"
+# remake the example PDF edition's PDF (the example paper, typeset) after changing the paper
+example-pdf = "deckbook pdf -c docs example-paper --force && cp docs/.deckbook/pdf/example-paper.pdf docs/content/example-pdf/clover-or-rye.pdf"
 
 [tool.pixi.dependencies]
 python = "3.12.*"
