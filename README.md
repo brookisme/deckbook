@@ -32,9 +32,18 @@ pip install .              # from a clone; adds the `deckbook` command
 pip install '.[s3]'        # also boto3, to keep hosted comments in S3
 ```
 
-or with [pixi](https://pixi.sh): `pixi install`, then `pixi run deckbook …`. The only dependencies
-are `markdown-it-py`, `mdit-py-plugins` and `pyyaml`. KaTeX and marked are bundled, so sites work
-offline.
+or with [pixi](https://pixi.sh): `pixi install`, then `pixi run deckbook …`. The Python
+dependencies are `markdown-it-py`, `mdit-py-plugins` and `pyyaml`. KaTeX and marked are bundled,
+so sites work offline.
+
+Some commands need more tools:
+
+- `pdf`: `pandoc` and `typst`.
+- `ingest`: `pandoc` and `pymupdf`.
+- `ingest` of a PDF: optionally `docling`.
+
+The pixi default environment has pandoc, Typst and PyMuPDF (all from conda-forge). docling is in
+a separate `ingest` environment (`pixi install -e ingest`, about 2 GB).
 
 ## Quick start
 
@@ -257,6 +266,17 @@ From LaTeX, deckbook inlines `\input`s and then makes deckbook's paper syntax:
 
 Pandoc converts the rest. PDF figures are rendered to PNG with PyMuPDF. See the docs' *Ingest*
 page for details.
+
+From a PDF (no LaTeX source), deckbook uses docling, which recovers headings, tables, figures and
+equations as LaTeX. docling is large, so it lives in its own pixi environment:
+
+```bash
+pixi run -e ingest deckbook ingest paper.pdf --name bob
+```
+
+In the default environment, a PyMuPDF fallback splits the text on headings and saves the
+embedded images. It recovers no equations or tables, and it marks every page and says so in the
+report.
 
 ## Serving and passwords
 
