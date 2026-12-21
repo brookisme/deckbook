@@ -77,9 +77,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                          help='typeset even if the inputs did not change')
     _add_require(pdf_cmd)
     ingest_cmd = commands.add_parser(
-        'ingest', help='add a paper (arXiv id or URL, LaTeX archive or folder, PDF) as an '
+        'ingest', help='add a paper (arXiv id or URL, LaTeX archive or folder) as an '
                        'edition, for personal reading')
-    ingest_cmd.add_argument('source', help='arXiv id or URL, .zip/.tar.gz/folder of LaTeX, or .pdf')
+    ingest_cmd.add_argument('source', help='arXiv id or URL, or a .zip/.tar.gz/folder of LaTeX')
     ingest_cmd.add_argument('--name', required=True, help='the new edition id and folder name')
     ingest_cmd.add_argument('--layout', default='paper', choices=('paper', 'book', 'slides'),
                         help='the edition layout (default: paper)')
