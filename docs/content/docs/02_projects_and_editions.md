@@ -80,3 +80,35 @@ names it. With no match, the switch leads to the other edition's title page.
 Editions in no group stand alone. When no edition is at the site root, the site gets a home page
 that lists every edition with its label, title and description (this site's root is the docs
 edition, so it has none).
+
+## The project switcher
+
+To move between editions that are not versions of one document, such as these docs, the
+example book and the example presentation, give the project a `switcher`. Its entries form a
+second control in the top bar (*Docs | Example book | Example presentation*):
+
+```yaml
+switcher:
+  - edition: docs
+    label: Docs
+  - example-book                               # an edition id (its label is used)
+  - {group: talk, label: Example presentation} # a whole group, as one entry
+```
+
+How it works:
+
+- Each entry is an edition id or a group name, given plain or as a mapping with an optional
+  `label`.
+- A group entry stands for all of the group's editions. Its label defaults to the label of the
+  group's first edition.
+- `switcher: auto` lists every edition, with each group counted once.
+- Without `switcher`, there is no switcher.
+- The switcher appears on every page of the editions it names, with the reader's entry
+  highlighted.
+- An entry leads to its edition's title page. A group entry leads to the group's first edition,
+  or to the reader's own edition if they are already in that group.
+- An edition can appear in the switcher only once.
+- On a page in a group, both controls show: the project switcher, then the group's
+  *Presentation | Paper* toggle. Matching pages (`<!-- match -->`) still apply only within a
+  group.
+- On narrow screens the switcher becomes a drop-down.
