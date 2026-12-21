@@ -77,6 +77,13 @@
   const FENCE_RE = /^ {0,3}(`{3,}|~{3,})/;
   /** `<a href="#5.4">label</a>`, accepted as another spelling of `[label](#5.4)`. */
   const HTML_LINK_RE = /<a\s+href=(["'])#([^"'\s]+)\1\s*>([\s\S]*?)<\/a>/gi;
+  /** Characters compared when mapping a point in the Rendered view back to the markdown. */
+  const PLAIN_CHAR_RE = /[\p{L}\p{N}]/u;
+  /** Markdown left out of that comparison: math, link targets and HTML tags. */
+  const PLAIN_SKIP_RE = new RegExp([
+    String.raw`\$\$[\s\S]*?\$\$`, String.raw`\\\[[\s\S]*?\\\]`, String.raw`\\\([\s\S]*?\\\)`,
+    String.raw`\$[^$\n]+\$`, String.raw`\]\([^)]*\)`, '<[^>]+>',
+  ].join('|'), 'g');
   /** Elements whose text is never copied into the note. */
   const SKIP_SELECTOR = '.katex-mathml, .no-annotate, script, style, textarea, button';
   /** Elements that start a new paragraph when quoting a selection. */
@@ -608,6 +615,157 @@
       saveCaret_();
       if (document.activeElement === editor) editor.blur();  // hand the keyboard back
     }, INSERT_FLASH_MS);
+  }
+
+  /**
+   * Double-click in the Rendered view: switch to Edit with the caret at the place in the
+   * markdown that was clicked, and that line at the same height in the panel.
+   * @param {number} x
+   * @param {number} y
+   */
+  function editAtPoint_(x, y) {
+    const offset = sourceOffsetAt_(x, y);
+    const fromTop = y - view.getBoundingClientRect().top;
+    window.getSelection().removeAllRanges();  // the double-click selected a word
+    setMode_('edit', true);
+    editor.focus({preventScroll: true});
+    if (offset === null) return;
+    editor.setSelectionRange(offset, offset);
+    editor.scrollTop = Math.max(0, editorOffsetTop_(offset) - fromTop);
+    saveCaret_();
+    saveScroll_();
+  }
+
+  /**
+   * The offset in the note's markdown of a point in the Rendered view. The rendered text and the
+   * markdown are compared as letters and digits only (markdown syntax, link targets and math
+   * dropped), and the text just before the point is looked up in the markdown, with the text
+   * just after it to choose between repeats. A click on math finds its LaTeX instead.
+   * @param {number} x
+   * @param {number} y
+   * @return {?number} null if the point is not on the note's text.
+   */
+  function sourceOffsetAt_(x, y) {
+    const hit = caretAt_(x, y);
+    if (!hit || !view.contains(hit.node)) return null;
+    const source = editor.value;
+    const katexEl = (hit.node.nodeType === Node.ELEMENT_NODE ? hit.node :
+        hit.node.parentElement).closest('.katex');
+    const plain = plainSource_(source);
+    const {before, after, total} = viewTextAround_(hit, katexEl);
+    const guess = total ? before.length / total : 0;  // where in the note, as a fraction
+    let at = matchPlain_(plain.text, before, after, guess);
+    at = at === null ? Math.round(guess * source.length) : plain.map[at];
+    if (katexEl) {
+      const tex = (katexEl.querySelector('annotation') || {}).textContent;
+      const found = tex ? nearestIndex_(source, tex.trim(), at) : -1;
+      if (found >= 0) return found;
+    }
+    return Math.min(source.length, at);
+  }
+
+  /** @return {?{node: !Node, offset: number}} The text position under a point. */
+  function caretAt_(x, y) {
+    if (document.caretPositionFromPoint) {
+      const pos = document.caretPositionFromPoint(x, y);
+      return pos ? {node: pos.offsetNode, offset: pos.offset} : null;
+    }
+    if (document.caretRangeFromPoint) {
+      const range = document.caretRangeFromPoint(x, y);
+      return range ? {node: range.startContainer, offset: range.startOffset} : null;
+    }
+    return null;
+  }
+
+  /**
+   * The markdown reduced to lower-case letters and digits, with math, link targets and HTML
+   * tags left out, and a map from each kept character to the offset just after it.
+   * @param {string} source
+   * @return {{text: string, map: !Array<number>}}
+   */
+  function plainSource_(source) {
+    const skip = new Uint8Array(source.length);
+    for (const m of source.matchAll(PLAIN_SKIP_RE)) skip.fill(1, m.index, m.index + m[0].length);
+    let text = '';
+    const map = [];
+    for (let i = 0; i < source.length; i++) {
+      if (skip[i] || !PLAIN_CHAR_RE.test(source[i])) continue;
+      text += source[i].toLowerCase();
+      map.push(i + 1);
+    }
+    return {text, map};
+  }
+
+  /**
+   * The rendered note's letters and digits before and after a point (math left out, as in
+   * plainSource_).
+   * @param {{node: !Node, offset: number}} hit
+   * @param {?Element} katexEl Math the point is on: its text counts as "after".
+   * @return {{before: string, after: string, total: number}}
+   */
+  function viewTextAround_(hit, katexEl) {
+    const walker = document.createTreeWalker(view, NodeFilter.SHOW_TEXT);
+    let before = '';
+    let after = '';
+    let seen = false;
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (node.parentElement.closest('.katex')) {
+        if (katexEl && katexEl.contains(node)) seen = true;
+        continue;
+      }
+      const text = node.textContent;
+      if (!seen && node === hit.node) {
+        before += plainOf_(text.slice(0, hit.offset));
+        after += plainOf_(text.slice(hit.offset));
+        seen = true;
+      } else if (seen) {
+        after += plainOf_(text);
+      } else {
+        before += plainOf_(text);
+      }
+    }
+    return {before, after, total: before.length + after.length};
+  }
+
+  /** @return {string} The letters and digits of a string, lower-cased. */
+  function plainOf_(text) {
+    let out = '';
+    for (const ch of text) if (PLAIN_CHAR_RE.test(ch)) out += ch.toLowerCase();
+    return out;
+  }
+
+  /**
+   * Finds where `before` ends in `plain`, using the longest tail of `before` that is found,
+   * then the most matching `after` characters, then nearness to `guess` (a fraction of the
+   * note) to choose between repeats.
+   * @return {?number} Index in `plain` of the last matched character, or null.
+   */
+  function matchPlain_(plain, before, after, guess) {
+    if (!before) return null;
+    for (const len of [40, 24, 14, 8, 4]) {
+      const tail = before.slice(-len);
+      if (tail.length < Math.min(len, before.length)) continue;
+      let best = null;
+      for (let i = plain.indexOf(tail); i >= 0; i = plain.indexOf(tail, i + 1)) {
+        const end = i + tail.length;
+        let same = 0;
+        while (same < 40 && same < after.length && plain[end + same] === after[same]) same++;
+        const score = same * 1000 - Math.abs(end / Math.max(1, plain.length) - guess) * 100;
+        if (!best || score > best.score) best = {end, score};
+      }
+      if (best) return best.end - 1;
+      if (tail.length === before.length) break;
+    }
+    return null;
+  }
+
+  /** @return {number} The occurrence of `needle` in `text` nearest to `near`, or -1. */
+  function nearestIndex_(text, needle, near) {
+    let best = -1;
+    for (let i = text.indexOf(needle); i >= 0; i = text.indexOf(needle, i + 1)) {
+      if (best < 0 || Math.abs(i - near) < Math.abs(best - near)) best = i;
+    }
+    return best;
   }
 
   /** Scrolls the editor so the text between two offsets is in view. */
@@ -1199,7 +1357,7 @@
       else location.href = a.href;
     });
     view.addEventListener('dblclick', (ev) => {
-      if (!ev.target.closest('a')) setMode_('edit', true);
+      if (!ev.target.closest('a')) editAtPoint_(ev.clientX, ev.clientY);
     });
     const backdrop = document.getElementById('backdrop');
     if (backdrop) backdrop.addEventListener('click', () => {
