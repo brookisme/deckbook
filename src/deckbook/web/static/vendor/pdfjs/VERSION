@@ -1,0 +1,3 @@
+pdfjs-dist 6.5.438 (https://github.com/mozilla/pdf.js), Apache-2.0: see LICENSE.
+From the npm package: build/pdf.min.mjs, build/pdf.worker.min.mjs, web/pdf_viewer.mjs,
+web/pdf_viewer.css, web/images/, cmaps/, standard_fonts/, wasm/.
