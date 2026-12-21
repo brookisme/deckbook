@@ -25,6 +25,13 @@
  * The selection toolbar also offers "→ Note" and "Link → Note" when the notes are on (see
  * notes.js). With comments off, only the toolbar is wired.
  *
+ * In a PDF edition (`layout: pdf`, see pdfview.mjs) the text is the PDF's text layer, one per
+ * page, drawn lazily: a selection stays within one page, the anchor also stores its `page`, and
+ * highlights are drawn (or found orphaned) when that page's text layer is drawn. A comment on a
+ * page not drawn yet is neither. "+ Page comment" comments on a whole page (anchor with empty
+ * `exact`; the only kind on a scanned page), Link → Note inserts `[p. 3](#<edition>:p3)`, and
+ * "Export annotated PDF" writes every comment and highlight into a copy of the PDF.
+ *
  * Hosted with logins, the server marks <html> with data-auth="on", data-role and data-user.
  * Viewers get no comment tools at all (auth.css hides them; this script does nothing). For
  * commenters, each comment shows its author, and only the author can edit or delete it (the
@@ -57,6 +64,8 @@
   const AUTH_ON = ROOT_EL.dataset.auth === 'on';
   const ROLE = ROOT_EL.dataset.role || '';
   const USER = ROOT_EL.dataset.user || '';
+  /** Whether this is a PDF edition's viewer. */
+  const PDF_MODE = document.body.classList.contains('layout-pdf');
 
   const article = document.getElementById('chapter');
   const list = document.getElementById('comment-list');
@@ -83,7 +92,11 @@
     const logout = document.getElementById('logout');
     if (logout && AUTH_ON) logout.title = USER ? `Signed in as ${USER}. Log out` : 'Log out';
     if (!article || !PAGE_ID || !tools) return;
+    if (PDF_MODE) await pdfReady_();
     const commentsOn = Boolean(list) && !(AUTH_ON && ROLE !== 'commenter');  // viewers: none
+    if (PDF_MODE) {
+      document.addEventListener('deckpdf-textlayer', (ev) => drawPage_(ev.detail.page));
+    }
     if (commentsOn) {
       restorePanel_();
       if (window.NARROW_LAYOUT) window.NARROW_LAYOUT.addEventListener('change', restorePanel_);
@@ -98,20 +111,30 @@
   // INTERNAL — text index
   //
   /**
-   * Walks the article's visible text nodes.
+   * Walks the visible text nodes of the article (or of one PDF page's text layer, where a
+   * line break `<br>` counts as a space).
+   * @param {!Element=} root
    * @return {{text: string, nodes: !Array<{node: !Text, start: number}>}}
    */
-  function buildIndex_() {
+  function buildIndex_(root = article) {
     const nodes = [];
     let text = '';
-    const walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT, {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
       acceptNode(n) {
+        if (n.nodeType === Node.ELEMENT_NODE) {
+          return n.tagName === 'BR' && PDF_MODE ? NodeFilter.FILTER_ACCEPT :
+              NodeFilter.FILTER_SKIP;
+        }
         const parent = n.parentElement;
         if (!parent || parent.closest(SKIP_SELECTOR)) return NodeFilter.FILTER_REJECT;
         return NodeFilter.FILTER_ACCEPT;
       },
     });
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (n.nodeType === Node.ELEMENT_NODE) {
+        text += ' ';
+        continue;
+      }
       nodes.push({node: /** @type {!Text} */ (n), start: text.length});
       text += n.nodeValue;
     }
@@ -148,6 +171,7 @@
     if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return null;
     const range = sel.getRangeAt(0).cloneRange();
     if (!article.contains(range.commonAncestorContainer)) return null;
+    if (PDF_MODE) return pdfSelectionOffsets_(range);
     const startMath = closestEl_(range.startContainer, '.katex');
     const endMath = closestEl_(range.endContainer, '.katex');
     if (startMath) range.setStartBefore(startMath);
@@ -157,6 +181,24 @@
     const end = pointToOffset_(index, range.endContainer, range.endOffset);
     if (end <= start || !index.text.slice(start, end).trim()) return null;
     return {start, end};
+  }
+
+  /**
+   * A selection in a PDF page's text layer, cut at the end of the page it starts on.
+   * @param {!Range} range
+   * @return {?{start: number, end: number, page: number}}
+   */
+  function pdfSelectionOffsets_(range) {
+    const layer = closestEl_(range.startContainer, '.textLayer');
+    if (!layer) return null;
+    if (closestEl_(range.endContainer, '.textLayer') !== layer) {
+      range.setEnd(layer, layer.childNodes.length);
+    }
+    const index = buildIndex_(layer);
+    const start = pointToOffset_(index, range.startContainer, range.startOffset);
+    const end = pointToOffset_(index, range.endContainer, range.endOffset);
+    if (end <= start || !index.text.slice(start, end).trim()) return null;
+    return {start, end, page: window.DeckPdf.pageOf(layer)};
   }
 
   /**
@@ -268,10 +310,10 @@
     }
   }
 
-  /** Removes the `<mark>` elements of one comment (or all, if cid is omitted). */
-  function unwrap_(cid) {
+  /** Removes the `<mark>` elements of one comment (or all, if cid is omitted) in `root`. */
+  function unwrap_(cid, root = article) {
     const sel = cid ? `mark.annot[data-cid="${CSS.escape(cid)}"]` : 'mark.annot';
-    for (const mark of article.querySelectorAll(sel)) {
+    for (const mark of root.querySelectorAll(sel)) {
       const parent = mark.parentNode;
       while (mark.firstChild) parent.insertBefore(mark.firstChild, mark);
       parent.removeChild(mark);
@@ -284,6 +326,18 @@
   //
   /** Redraws every highlight and the comment list. */
   function drawAll_() {
+    if (PDF_MODE) {
+      for (const c of comments) {
+        c._orphan = false;
+        c._pos = 0;
+      }
+      for (let n = 1; n <= window.DeckPdf.pageCount; n++) drawPage_(n, false);
+      comments.sort((a, b) => pageOf_(a) - pageOf_(b) || a._pos - b._pos ||
+          (a.created || '').localeCompare(b.created || ''));
+      list.replaceChildren(...comments.map(makeCard_));
+      updateStatus_();
+      return;
+    }
     unwrap_();
     for (const c of comments) {
       const index = buildIndex_();
@@ -295,6 +349,46 @@
     comments.sort((a, b) => a._pos - b._pos || (a.created || '').localeCompare(b.created || ''));
     list.replaceChildren(...comments.map(makeCard_));
     updateStatus_();
+  }
+
+  /**
+   * Draws the highlights of one PDF page, if its text layer is drawn, and updates its cards
+   * (found, or orphaned).
+   * @param {number} n The page.
+   * @param {boolean=} cards Update the cards too (not while drawAll_ rebuilds them).
+   */
+  function drawPage_(n, cards = true) {
+    if (!list) return;
+    const layer = window.DeckPdf.textLayer(n);
+    if (!layer) return;
+    unwrap_(undefined, layer);
+    for (const c of comments) {
+      if (pageOf_(c) !== n || !c.anchor.exact) continue;
+      const index = buildIndex_(layer);
+      const hit = locateAnchor_(index.text, c.anchor);
+      c._orphan = !hit;
+      c._pos = hit ? hit.start : 0;
+      if (hit) wrapRange_(index, hit.start, hit.end, c.id, kindOf_(c));
+      if (!cards) continue;
+      const card = list.querySelector(`.card[data-cid="${CSS.escape(c.id)}"]`);
+      if (!card) continue;
+      card.classList.toggle('orphan', c._orphan);
+      const meta = card.querySelector('.meta');
+      if (meta) setMeta_(meta, c, c.updated || c.created);
+    }
+  }
+
+  /** @return {number} A comment's PDF page (0 outside PDF editions). */
+  function pageOf_(c) {
+    return (c.anchor && Number(c.anchor.page)) || 0;
+  }
+
+  /** @return {string} The text a card quotes: the selection, with its page in a PDF. */
+  function quoteOf_(c, n) {
+    const page = pageOf_(c);
+    if (page && !c.anchor.exact) return `Page ${page}`;
+    const text = shorten_(c.anchor.exact.replace(/\s+/g, ' '), n);
+    return page ? `p. ${page} · ${text}` : text;
   }
 
   /** @return {!HTMLElement} The card for one comment or highlight. */
@@ -318,7 +412,7 @@
     card.title = c._orphan ? 'This text is no longer on the page' : 'Show in the text';
     const quote = document.createElement('blockquote');
     quote.className = 'quote';
-    quote.textContent = shorten_(c.anchor.exact.replace(/\s+/g, ' '), 280);
+    quote.textContent = quoteOf_(c, 280);
     const meta = document.createElement('span');
     meta.className = 'meta';
     setMeta_(meta, c, c.created);
@@ -343,7 +437,7 @@
     const quote = document.createElement('blockquote');
     quote.className = 'quote';
     quote.title = c._orphan ? 'This text is no longer on the page' : 'Show in the text';
-    quote.textContent = shorten_(c.anchor.exact.replace(/\s+/g, ' '), 140);
+    quote.textContent = quoteOf_(c, 140);
 
     const rendered = document.createElement('div');
     rendered.className = 'body-rendered';
@@ -429,6 +523,11 @@
   /** Scrolls the text to a comment's highlight and flashes it. */
   function focusMark_(cid) {
     const mark = article.querySelector(`mark.annot[data-cid="${CSS.escape(cid)}"]`);
+    const c = comments.find((x) => x.id === cid);
+    if (PDF_MODE && c && pageOf_(c) && (!mark || !c.anchor.exact)) {
+      focusPdfPage_(c);
+      return;
+    }
     if (!mark) return;
     if (isNarrow_()) setPanelClosed_(true);  // the drawer would cover the text
     mark.scrollIntoView({behavior: 'smooth', block: 'center'});
@@ -442,6 +541,28 @@
     if (!card) return;
     card.scrollIntoView({behavior: 'smooth', block: 'nearest'});
     flash_([card]);
+  }
+
+  /** Shows a comment's PDF page, then flashes its highlight once the page's text is drawn. */
+  function focusPdfPage_(c) {
+    if (isNarrow_()) setPanelClosed_(true);
+    window.DeckPdf.goToPage(pageOf_(c));
+    if (!c.anchor.exact) return;
+    const flashMarks = () => {
+      const marks = article.querySelectorAll(`mark.annot[data-cid="${CSS.escape(c.id)}"]`);
+      if (!marks.length) return false;
+      marks[0].scrollIntoView({behavior: 'smooth', block: 'center'});
+      flash_(marks);
+      return true;
+    };
+    if (flashMarks()) return;
+    const onLayer = (ev) => {
+      if (ev.detail.page === pageOf_(c) && flashMarks()) {
+        document.removeEventListener('deckpdf-textlayer', onLayer);
+      }
+    };
+    document.addEventListener('deckpdf-textlayer', onLayer);
+    setTimeout(() => document.removeEventListener('deckpdf-textlayer', onLayer), 5000);
   }
 
   function flash_(elements) {
@@ -461,11 +582,27 @@
    */
   async function createFromSelection_(kind) {
     if (!pendingSelection) return;
-    const index = buildIndex_();
-    const {start, end} = pendingSelection;
-    const draft = {kind, anchor: makeAnchor_(index.text, start, end), body: ''};
+    const {start, end, page} = pendingSelection;
+    const layer = page ? window.DeckPdf.textLayer(page) : null;
+    if (page && !layer) return;
+    const index = buildIndex_(layer || article);
+    const anchor = makeAnchor_(index.text, start, end);
+    if (page) anchor.page = page;
     window.getSelection().removeAllRanges();
     hideAddButton_();
+    await saveNew_({kind, anchor, body: ''});
+  }
+
+  /** "+ Page comment": a comment on the PDF page the reader is on, as a whole. */
+  async function createPageComment_() {
+    const page = window.DeckPdf.currentPage();
+    await saveNew_({kind: 'comment', anchor: {exact: '', prefix: '', suffix: '', page},
+      body: ''});
+  }
+
+  /** Saves a new comment or highlight (server or browser) and opens its card. */
+  async function saveNew_(draft) {
+    const kind = draft.kind;
     let comment = null;
     const how = await tryServer_(async () => {
       comment = await api_('POST', pagePath_(), draft);
@@ -513,6 +650,71 @@
       if (c.author) out.author = c.author;
       return out;
     });
+  }
+
+  /**
+   * "Export annotated PDF": every comment and highlight, as annotations in a copy of the PDF.
+   * Highlights are placed with each page's text drawn off screen at scale 1.
+   */
+  async function exportPdf_() {
+    const button = document.getElementById('pdf-export');
+    button.disabled = true;
+    const entries = [];
+    let skipped = 0;
+    const layers = new Map();
+    try {
+      for (const c of comments) {
+        const page = pageOf_(c);
+        if (!page) continue;
+        const entry = {page, rects: [], text: c.body || '', kind: kindOf_(c),
+          author: c.author || '', id: c.id, date: c.updated || c.created};
+        if (c.anchor.exact) {
+          if (!layers.has(page)) layers.set(page, await window.DeckPdf.offscreenLayer(page));
+          const layer = layers.get(page);
+          const index = buildIndex_(layer.element);
+          const hit = locateAnchor_(index.text, c.anchor);
+          if (!hit) {
+            skipped++;
+            continue;
+          }
+          entry.rects = window.DeckPdf.toPdfRects(
+              rangeOf_(index, hit.start, hit.end).getClientRects(), layer);
+          if (!entry.rects.length) {
+            skipped++;
+            continue;
+          }
+        }
+        entries.push(entry);
+      }
+      const written = await window.DeckPdf.exportAnnotated(entries);
+      if (skipped) {
+        alert(`Wrote ${written} annotation(s); ${skipped} whose text is no longer in the PDF ` +
+              'were left out.');
+      }
+    } catch (err) {
+      alert(`Export failed: ${err.message}`);
+    } finally {
+      for (const layer of layers.values()) layer.remove();
+      button.disabled = false;
+    }
+  }
+
+  /** @return {!Range} A DOM range over index offsets [start, end). */
+  function rangeOf_(index, start, end) {
+    const range = document.createRange();
+    const at = (offset, isEnd) => {
+      for (const e of index.nodes) {
+        const len = e.node.nodeValue.length;
+        if (offset < e.start + len || (isEnd && offset === e.start + len)) {
+          return [e.node, Math.max(0, Math.min(len, offset - e.start))];
+        }
+      }
+      const last = index.nodes[index.nodes.length - 1];
+      return [last.node, last.node.nodeValue.length];
+    };
+    range.setStart(...at(start, false));
+    range.setEnd(...at(end, true));
+    return range;
   }
 
   /** @return {string} The API path of this page's comments (`paper/<page>` in the paper). */
@@ -693,6 +895,16 @@
     if (noteButton) noteButton.addEventListener('click', () => insertIntoNote_('text'));
     const linkButton = document.getElementById('add-link-to-note');
     if (linkButton) linkButton.addEventListener('click', () => insertIntoNote_('link'));
+    if (PDF_MODE) {
+      const pageButton = document.getElementById('pdf-page-comment');
+      const exportButton = document.getElementById('pdf-export');
+      if (!commentsOn) {
+        for (const b of [pageButton, exportButton]) if (b) b.remove();
+      } else {
+        if (pageButton) pageButton.addEventListener('click', createPageComment_);
+        if (exportButton) exportButton.addEventListener('click', exportPdf_);
+      }
+    }
     if (!commentsOn) {
       for (const b of [addButton, highlightButton]) if (b) b.remove();
       return;
@@ -755,10 +967,24 @@
     const selection = window.getSelection();
     if (!pendingSelection || !selection.rangeCount || !window.DeckNotes) return;
     const range = selection.getRangeAt(0).cloneRange();
+    const page = pendingSelection.page;
     hideAddButton_();
     selection.removeAllRanges();
-    if (what === 'link') window.DeckNotes.insertLink(range);
-    else window.DeckNotes.insertSelection(range);
+    if (what === 'link' && page) {
+      window.DeckNotes.insertInline(`[p. ${page}](#${PAGE.edition}:p${page})`);
+    } else if (what === 'link') {
+      window.DeckNotes.insertLink(range);
+    } else {
+      window.DeckNotes.insertSelection(range);
+    }
+  }
+
+  /** Waits until the PDF viewer (pdfview.mjs, a module that runs after this script) is ready. */
+  function pdfReady_() {
+    if (window.DeckPdf && window.DeckPdf.pageCount) return Promise.resolve();
+    return new Promise((resolve) => {
+      document.addEventListener('deckpdf-ready', () => resolve(), {once: true});
+    });
   }
 
   function hideAddButton_() {
