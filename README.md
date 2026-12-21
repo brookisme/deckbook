@@ -145,6 +145,20 @@ bar to its match in the others (from `<!-- match: … -->` lines, read both ways
 other edition's title page). Editions in no group stand alone. When no edition sits at the site
 root, the site gets a home page listing every edition.
 
+To move between editions that are not versions of one document, add a project switcher. It is
+a second control in the top bar of every edition it lists; on narrow screens it becomes a
+drop-down:
+
+```yaml
+switcher:                    # or: switcher: auto (every edition, a group once)
+  - {edition: docs, label: Docs}
+  - example-book             # an edition id
+  - {group: talk, label: Example presentation}   # a whole group as one entry
+```
+
+A group entry leads to the group's first edition, or keeps a reader who is already in the group
+where they are. The group's own *Presentation | Paper* toggle still shows next to it.
+
 ## Features
 
 Set for the whole project under `features:`, and changed per edition under `editions[].features:`.
@@ -200,6 +214,7 @@ editions:
   - id: paper
     layout: paper
     group: talk
+switcher: auto             # optional project switcher (or a list, see Editions)
 serve:
   host: 127.0.0.1
   port: 8000               # tries the next port up if it is taken
