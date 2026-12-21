@@ -311,7 +311,7 @@ def test_unsafe_archives(tmp_path: Path) -> None:
         unpack(str(tmp_path / 'bad.tar'), tmp_path / 'work2')
     assert not (tmp_path / 'evil.tex').exists()
     (tmp_path / 'junk.bin').write_bytes(b'nothing useful')
-    with pytest.raises(IngestError, match='not a PDF'):
+    with pytest.raises(IngestError, match='not a zip'):
         unpack(str(tmp_path / 'junk.bin'), tmp_path / 'work3')
     with pytest.raises(IngestError, match='not an arXiv id'):
         unpack(str(tmp_path / 'nope'), tmp_path / 'work4')
@@ -349,3 +349,16 @@ def test_cli_ingest(tmp_path: Path, project: Path, capsys: pytest.CaptureFixture
     assert 'Ingested synth' in out and 'spots to check' in out and 'personal reading' in out
     assert main(['ingest', source, '--name', 'synth', '-c', str(project)]) == 1
     assert '--force' in capsys.readouterr().err
+
+
+def test_pdfs_are_refused(tmp_path: Path, project: Path,
+                          monkeypatch: pytest.MonkeyPatch) -> None:
+    pdf = tmp_path / 'paper.pdf'
+    pdf.write_bytes(b'%PDF-1.7\n')
+    with pytest.raises(IngestError, match='layout: pdf'):
+        ingest(str(pdf), 'x', project)
+    monkeypatch.setattr(ingest_module, 'fetch_url',
+                        lambda url, dest: dest.write_bytes(b'%PDF-1.7\n') and dest)
+    with pytest.raises(IngestError, match='only a PDF is available'):
+        ingest('2101.01234', 'x', project)
+    assert not (project / 'content/x').exists()
