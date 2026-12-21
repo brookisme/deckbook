@@ -369,7 +369,7 @@ def _prepare_pdfs(project: Project, rendered: Sequence[RenderedEdition], force: 
                 raise BuildError(f'PDF: {err}') from err
             if result.message:
                 warnings.append(result.message)
-            item.pdf, item.pdf_name = result.path, edition.pdf_build.name
+            item.pdf, item.pdf_name = result.path, edition.pdf_name or edition.pdf_build.name
             item.pdf_status = result.status
     return warnings
 
@@ -396,7 +396,7 @@ def _write_edition(project: Project, item: RenderedEdition, rendered: Sequence[R
     warnings: list[str] = []
     pdf_button = ''
     if item.pdf is not None:
-        served = item.pdf.name if edition.pdf is not None else item.pdf_name
+        served = item.pdf.name if edition.pdf_build is None else edition.pdf_build.name
         shutil.copyfile(item.pdf, folder / served)
         pdf_button = (f'<a class="btn" id="download-pdf" href="{html.escape(served)}" '
                       f'download="{html.escape(item.pdf_name)}" '
