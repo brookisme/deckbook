@@ -1,0 +1,30 @@
+# The deckbook documentation: itself a deckbook project. `pixi run docs` builds it into
+# docs/site, and .github/workflows/pages.yml publishes that folder to GitHub Pages.
+title: deckbook
+description: Books, presentations and papers from one folder of markdown.
+storage_key: deckbook-docs
+features:
+  print: true
+  home_button: true
+editions:
+  - id: docs
+    title: deckbook documentation
+    label: Documentation
+    description: Everything deckbook does, and every config option.
+    path: ''
+    layout: book
+    kicker: 'Part {label}'
+    toc_groups: [Guide, Reference]
+  - id: example-book
+    label: Example book
+    description: A short synthetic book, to show the book layout.
+    layout: book
+    features:
+      figure_zoom: true
+  - id: example-talk
+    label: Example presentation
+    description: A short synthetic talk, to show the presentation layout.
+    layout: slides
+    features:
+      notes: false
+      figure_zoom: true
