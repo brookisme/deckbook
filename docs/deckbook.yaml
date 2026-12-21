@@ -25,6 +25,15 @@ editions:
     label: Example presentation
     description: A short synthetic talk, to show the presentation layout.
     layout: slides
+    group: talk
     features:
       notes: false
       figure_zoom: true
+  - id: example-paper
+    label: Example paper
+    description: The same talk written up as a paper, with a typeset PDF.
+    layout: paper
+    group: talk
+    pdf: {engine: typst, name: clover-or-rye.pdf}
+    features:
+      notes: false
