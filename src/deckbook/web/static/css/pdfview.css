@@ -1,0 +1,47 @@
+/*
+ * pdfview.css: the PDF edition (layout: pdf). The PDF fills the main column under the top bar
+ * and scrolls inside its own frame (PDF.js needs an absolutely positioned container); the text
+ * layer carries the comment and highlight marks. Loaded after pdf_viewer.css and deckbook.css.
+ * License: BSD 3-Clause
+ */
+
+/* ---------- pdf: frame ---------- */
+.layout-pdf { --measure: none; }
+.layout-pdf .main { padding: 0 1rem; display: flex; flex-direction: column; height: 100vh;
+                    box-sizing: border-box; }
+.layout-pdf .topbar { max-width: none; width: 100%; }
+.layout-pdf .chapter { max-width: none; width: 100%; padding-top: 0; flex: 1; min-height: 0;
+                       display: flex; flex-direction: column; }
+.pdf-toolbar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem;
+  padding: 0.45rem 0; font: 13px var(--sans); color: var(--ink-soft);
+}
+.pdf-goto input { width: 4.2em; font: inherit; padding: 0.1rem 0.25rem; color: var(--ink);
+                  background: #fff; border: 1px solid var(--rule); border-radius: 3px; }
+.pdf-status { margin-left: auto; font-size: 12px; }
+.pdf-status.warn { color: #8a4a00; }
+.pdf-frame { position: relative; flex: 1; min-height: 12rem; }
+.pdf-container {
+  position: absolute; inset: 0; overflow: auto; outline: none;
+  background: #e9e7e1; border: 1px solid var(--rule); border-radius: 4px;
+}
+.pdf-container .pdfViewer .page { box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18); }
+
+/* ---------- pdf: marks on the text layer ---------- */
+/* The text layer is transparent: the marks are tinted boxes over the drawn text. */
+.textLayer mark.annot { color: transparent; background: rgba(255, 196, 0, 0.38);
+                        border-radius: 0; padding: 0; margin: 0; }
+.textLayer mark.annot.hot { background: rgba(255, 150, 0, 0.55); }
+.textLayer mark.annot-highlight { background: rgba(90, 190, 70, 0.35); }
+.textLayer mark.annot-highlight.hot { background: rgba(60, 160, 40, 0.55); }
+.textLayer ::selection { background: rgba(0, 90, 220, 0.25); }
+
+/* ---------- pdf: sidebar ---------- */
+.pdf-toc .toc-list a { display: block; text-decoration: none; }
+.pdf-page-list { columns: 3; column-gap: 0.5rem; }
+.pdf-page-list a { padding: 0.05rem 0; color: var(--ink-soft); font-size: 0.9em; }
+.pdf-page-list a.current { color: var(--accent); font-weight: 600; }
+
+@media print {
+  .pdf-container { position: static; overflow: visible; border: 0; }
+}
