@@ -7,14 +7,16 @@ License: BSD 3-Clause
 # IMPORTS
 #
 import json
+import re
 from pathlib import Path
 from typing import Callable
 
 import pytest
+import yaml
 
 from deckbook import build
 from deckbook.build import BuildError, apply_features, build_project, kicker, page_name
-from deckbook.config import load_project, parse_project
+from deckbook.config import ConfigError, load_project, parse_project
 from deckbook.render import Page
 from deckbook.snippets import SnippetError
 
@@ -215,3 +217,62 @@ def test_switch_targets() -> None:
                                                      matches=['02_b'])]
     assert build.switch_targets(mine, theirs) == {'index': 'index', '01_a': '02_y',
                                                   '02_b': '05_z', '03_c': 'index'}
+
+
+def switcher_project(tmp_path: Path, switcher: object) -> Path:
+    root = tmp_path / 'sw'
+    for folder in ('docs', 'book', 'talk', 'paper'):
+        (root / 'content' / folder).mkdir(parents=True, exist_ok=True)
+        (root / 'content' / folder / '01_a.md').write_text(f'# {folder} A\n')
+    (root / 'content/paper/02_b.md').write_text('# Paper B\n<!-- match: 01_a -->\n')
+    (root / 'deckbook.yaml').write_text(yaml.safe_dump({
+        'title': 'S', 'switcher': switcher, 'editions': [
+            {'id': 'docs', 'path': '', 'label': 'Documentation'},
+            {'id': 'book', 'label': 'A book'},
+            {'id': 'talk', 'label': 'Talk', 'layout': 'slides', 'group': 'pres'},
+            {'id': 'paper', 'label': 'Paper', 'layout': 'paper', 'group': 'pres'}]}))
+    return root
+
+
+def test_switcher_config(tmp_path: Path) -> None:
+    def entries(value: object) -> list[tuple[str, tuple[str, ...], str]]:
+        project = load_project(switcher_project(tmp_path, value))
+        return [(e.label, e.editions, e.group) for e in project.switcher]
+    assert entries(None) == []
+    assert entries('auto') == [('Documentation', ('docs',), ''), ('A book', ('book',), ''),
+                               ('Talk', ('talk', 'paper'), 'pres')]
+    assert entries(['docs', {'edition': 'book', 'label': 'Book'},
+                    {'group': 'pres', 'label': 'Presentation'}]) == [
+        ('Documentation', ('docs',), ''), ('Book', ('book',), ''),
+        ('Presentation', ('talk', 'paper'), 'pres')]
+    assert entries(['pres', 'book']) == [
+        ('Talk', ('talk', 'paper'), 'pres'), ('A book', ('book',), '')]
+    for bad, message in ((['nope'], 'no edition or group'), (['pres', 'talk'], 'already'),
+                         ([{'edition': 'docs', 'group': 'pres'}], 'either'),
+                         ([{'edition': 'docs', 'colour': 'red'}], 'colour'), ('all', 'list')):
+        with pytest.raises(ConfigError, match=message):
+            entries(bad)
+
+
+def test_switcher_renders(tmp_path: Path) -> None:
+    root = switcher_project(tmp_path, ['docs', 'book', {'group': 'pres', 'label': 'Pres'}])
+    build_project(load_project(root))
+    site = root / 'site'
+    docs = (site / '01_a.html').read_text()
+    assert '<a href="index.html" class="current" aria-current="true" data-editions="docs">' \
+           'Documentation</a>' in docs
+    assert '<a href="book/index.html" data-editions="book">A book</a>' in docs
+    assert '<a href="talk/index.html" data-editions="talk paper">Pres</a>' in docs
+    assert '<option value="book/index.html">A book</option>' in docs
+    assert 'view-switch' not in docs  # not in a group
+    paper = (site / 'paper/02_b.html').read_text()
+    assert '<a href="../paper/index.html" class="current" aria-current="true"' in paper
+    assert '<a href="../index.html" data-editions="docs">' in paper
+    assert 'class="view-switch"' in paper and 'href="../talk/01_a.html"' in paper
+    for page in (site / 'book/index.html', site / 'talk/01_a.html'):
+        for href in re.findall(r'<a href="([^"]+)"[^>]*data-editions', page.read_text()):
+            assert (page.parent / href).resolve().is_file(), (page, href)
+    root = switcher_project(tmp_path / 'b', ['book', 'pres'])
+    build_project(load_project(root))
+    assert 'project-switch' not in (root / 'site/01_a.html').read_text()  # docs not listed
+    assert 'project-switch' in (root / 'site/book/01_a.html').read_text()
