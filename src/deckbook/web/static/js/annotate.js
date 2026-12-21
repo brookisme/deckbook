@@ -10,13 +10,14 @@
  *
  * Storage: through the server, one comment at a time (create, edit, delete), so readers commenting
  * at once can't overwrite each other. Locally (`deckbook serve`) they go to
- * `comments/<page>.json` in the project. If the server can't be reached (e.g. the page was opened
+ * `comments/<edition id>/<page>.json` in the project. If the server can't be reached (e.g. the page was opened
  * as a file, or the site is on a static host) they are kept in the browser's localStorage and can
  * be exported/imported as JSON.
  *
- * Each edition outside the site root has its own comments: its page ids are `<edition>/<page>`
- * (`comments/<edition>/<page>.json` locally), and `data-root` on <body> ("../") points the API
- * and login paths back at the site root.
+ * Each edition has its own comments: page ids are `<edition id>/<page>` (`data-comments` on
+ * <body>; `comments/<edition id>/<page>.json` locally), and `data-root` on <body> ("../") points
+ * the API and login paths back at the site root. Comments a browser kept under the old key
+ * (`<page>` at the root, `<edition path>/<page>` elsewhere) move to the new one on first load.
  *
  * The panel's width can be dragged with the handle on its left edge (or set with the arrow keys
  * when the handle has focus; double-click resets it); it is the panelW setting (deckbook.js).
@@ -47,7 +48,10 @@
   const LS_PANEL = `${PAGE.store}-panel-closed`;
   /** Parts of the page that are never indexed for highlighting. */
   const SKIP_SELECTOR = '.katex-mathml, .no-annotate, script, style, textarea';
-  const PAGE_ID = PAGE.id;
+  /** This page's comment key: `<edition id>/<stem>` (API path and localStorage key). */
+  const PAGE_ID = PAGE.comments;
+  /** The key comments were saved under in the browser before they were kept per edition. */
+  const OLD_PAGE_ID = PAGE.id;
   const ROOT_EL = document.documentElement;
   /** Whether the server requires logins. */
   const AUTH_ON = ROOT_EL.dataset.auth === 'on';
@@ -594,6 +598,11 @@
 
   function readLocal_() {
     try {
+      const old = localStorage.getItem(LS_PREFIX + OLD_PAGE_ID);
+      if (old && OLD_PAGE_ID !== PAGE_ID && !localStorage.getItem(LS_PREFIX + PAGE_ID)) {
+        localStorage.setItem(LS_PREFIX + PAGE_ID, old);  // saved before comments were per edition
+        localStorage.removeItem(LS_PREFIX + OLD_PAGE_ID);
+      }
       return JSON.parse(localStorage.getItem(LS_PREFIX + PAGE_ID) || '[]');
     } catch (err) {
       return [];
