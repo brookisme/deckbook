@@ -55,7 +55,7 @@ editions:
 SHARED: str = """| Group | What it holds |
 |-------|---------------|
 | A     | written once in `content/shared/summary.md` |
-| B     | inserted with `<<INSERT shared/summary.md>>` |
+| B     | inserted with `[[include: shared/summary.md]]` |
 """
 PAGES: dict[str, dict[str, str]] = {
     'book': {
@@ -65,7 +65,7 @@ PAGES: dict[str, dict[str, str]] = {
             '## Why\n\nText with maths: $e^{{i\\pi}} + 1 = 0$.\n\n'
             '$$\nf(x) = \\int_0^x g(t)\\,dt \\tag{{1.1}}\n$$\n\n'
             '::: key The main idea\nBoxes hold key results, notes and asides.\n:::\n\n'
-            '## A shared table\n\n<<INSERT shared/summary.md>>\n'),
+            '## A shared table\n\n[[include: shared/summary.md]]\n'),
         '02_next_steps.md': ('# Next steps\n<!-- result: where to go from here -->\n\n'
                              'See [the introduction](01_introduction.html#why).\n'),
         'A_details.md': '# Details\n\nAppendix pages are lettered.\n',
@@ -76,7 +76,7 @@ PAGES: dict[str, dict[str, str]] = {
             '# Introduction\n<!-- result: the question -->\n\n'
             '::::: cols 3 2\n:::: col\n### The question\n\n- one\n- two\n::::\n'
             ':::: col\n::: key Takeaway\nThe answer, in a sentence.\n:::\n::::\n:::::\n\n'
-            '<<INSERT shared/summary.md>>\n'),
+            '[[include: shared/summary.md]]\n'),
         'A_methods.md': '# Methods\n\nMore detail for the curious.\n',
     },
     'paper': {
@@ -85,7 +85,7 @@ PAGES: dict[str, dict[str, str]] = {
             '# Introduction {{#sec:intro}}\n<!-- match: 01_introduction -->\n'
             '<!-- result: the question -->\n\n'
             '## Background {{#sec:background}}\n\nThe paper says it in prose (@tab:groups).\n\n'
-            'Table: The groups. {{#tab:groups}}\n\n<<INSERT shared/summary.md>>\n\n'
+            'Table: The groups. {{#tab:groups}}\n\n[[include: shared/summary.md]]\n\n'
             '::: key\nBoxes become run-in paragraphs in a paper.\n:::\n'),
         'A_methods.md': '# Methods\n<!-- match: A_methods -->\n\nSee @sec:background.\n',
     },
