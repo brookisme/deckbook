@@ -86,6 +86,8 @@ EDITION_KEYS: frozenset[str] = frozenset({
     'toc_groups', 'toc_depth', 'kicker', 'appendix_kicker', 'appendix_prefix', 'intro',
     'notebooks', 'pdf', 'pdf_name'})
 HOME_KEYS: frozenset[str] = frozenset({'title', 'intro', 'footer'})
+PDF_KEYS: frozenset[str] = frozenset({'engine', 'layout', 'name'})
+PDF_ENGINES: tuple[str, ...] = ('typst',)
 SERVE_KEYS: frozenset[str] = frozenset({
     'host', 'port', 'port_tries', 'comments', 'notes', 'notes_file', 'settings', 'auth_file'})
 
@@ -95,6 +97,20 @@ SERVE_KEYS: frozenset[str] = frozenset({
 #
 class ConfigError(ValueError):
     """A config that cannot be used; the message names the file and the key."""
+
+
+@dataclass(frozen=True)
+class PdfSpec:
+    """How to typeset an edition as a PDF (``pdf: auto`` or ``pdf: {engine, layout, name}``).
+
+    Attributes:
+        engine: The typesetter (only ``typst`` for now).
+        layout: The layout file (``None``: the bundled ``paper.typ``).
+        name: The file name the PDF downloads as.
+    """
+    engine: str = 'typst'
+    layout: Optional[Path] = None
+    name: str = ''
 
 
 @dataclass(frozen=True)
@@ -123,8 +139,11 @@ class Edition:
         intro: Markdown under the title on a generated title page (no ``index.md``).
         notebooks: Folder of companion notebooks (relative to the project), linked from the page
             whose stem they start with; ``None``: no links.
-        pdf: A PDF (relative to the project) offered by a "Download PDF" button; ``None``: none.
-        pdf_name: File name the PDF downloads as.
+        pdf: An existing PDF (relative to the project) offered by a "Download PDF" button;
+            ``None``: none.
+        pdf_name: File name that PDF downloads as.
+        pdf_build: How to typeset the edition as a PDF (``pdf: auto`` or a mapping); ``None``:
+            not typeset.
     """
     id: str
     title: str = ''
@@ -144,6 +163,7 @@ class Edition:
     notebooks: Optional[Path] = None
     pdf: Optional[Path] = None
     pdf_name: str = ''
+    pdf_build: Optional[PdfSpec] = None
 
     def on(self, feature: str) -> bool:
         """Whether a reader feature is on for this edition.
@@ -370,6 +390,9 @@ def _edition(item: Any, index: int, count: int, features: dict[str, bool], root:
         raise ConfigError(f'{here}.source: must be a folder inside content/, got {source!r}')
     notebooks = data.get('notebooks')
     pdf = data.get('pdf')
+    pdf_build = _pdf_spec(pdf, root, edition_id, f'{here}.pdf')
+    if pdf_build is not None:
+        pdf = None
     group = _text(data, 'group', here)
     if group and not SLUG_RE.match(group):
         raise ConfigError(f'{here}.group: use lower-case letters, digits, _ and -')
@@ -387,7 +410,27 @@ def _edition(item: Any, index: int, count: int, features: dict[str, bool], root:
         intro=_text(data, 'intro', here),
         notebooks=_path(root, notebooks, f'{here}.notebooks') if notebooks else None,
         pdf=_path(root, pdf, f'{here}.pdf') if pdf else None,
-        pdf_name=_text(data, 'pdf_name', here) or (Path(str(pdf)).name if pdf else ''))
+        pdf_name=_text(data, 'pdf_name', here) or (Path(str(pdf)).name if pdf else ''),
+        pdf_build=pdf_build)
+
+
+def _pdf_spec(value: Any, root: Path, edition_id: str, where: str) -> Optional[PdfSpec]:
+    """``pdf: auto`` or ``pdf: {engine, layout, name}`` as a :class:`PdfSpec` (``None`` for a
+    path to an existing PDF, or no PDF)."""
+    if value == 'auto':
+        return PdfSpec(name=f'{edition_id}.pdf')
+    if not isinstance(value, dict):
+        return None
+    data = _mapping(value, where, PDF_KEYS)
+    engine = _text(data, 'engine', where) or 'typst'
+    if engine not in PDF_ENGINES:
+        raise ConfigError(f'{where}.engine: expected one of {", ".join(PDF_ENGINES)}, '
+                          f'got {engine!r}')
+    layout = data.get('layout')
+    name = _text(data, 'name', where) or f'{edition_id}.pdf'
+    if '/' in name or not name.endswith('.pdf'):
+        raise ConfigError(f'{where}.name: expected a file name ending in .pdf, got {name!r}')
+    return PdfSpec(engine, _path(root, layout, f'{where}.layout') if layout else None, name)
 
 
 def _check_editions(editions: tuple[Edition, ...], assets: tuple[str, ...], where: str) -> None:
