@@ -23,7 +23,7 @@ An edition with `pdf:` offers a PDF with a *Download PDF* button: one deckbook t
 
 ## Where things are kept
 
-With `deckbook serve` and no passwords, comments go to `comments/<edition>/<page>.json`, the
+With `deckbook serve` and no passwords, comments go to `comments/<edition id>/<page>.json`, the
 notes to `notes/notes.md` (or the file picked in the notes menu), and the settings to
 `settings.json`. These are plain files you can edit, diff and commit.
 
