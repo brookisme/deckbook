@@ -250,6 +250,25 @@ a.btn { text-decoration: none; }
 .view-switch a:hover { color: var(--accent); }
 .view-switch a.current { background: var(--accent); color: #fff; cursor: default; }
 
+/* the project switcher (switcher: in the config); a select on narrow screens */
+.project-switch {
+  display: inline-flex; border: 1px solid var(--rule); border-radius: 5px; overflow: hidden;
+  background: #fff;
+}
+.project-switch a {
+  font: 13px var(--sans); color: var(--ink); text-decoration: none; padding: 0.3rem 0.7rem;
+  white-space: nowrap;
+}
+.project-switch a + a { border-left: 1px solid var(--rule); }
+.project-switch a:hover { color: var(--accent); }
+.project-switch a.current { background: var(--ink); color: #fff; }
+.project-switch select { display: none; font: 13px var(--sans); color: var(--ink);
+                         border: 0; background: #fff; padding: 0.25rem 0.4rem; max-width: 11rem; }
+@media (max-width: 860px) {
+  .project-switch a { display: none; }
+  .project-switch select { display: block; }
+}
+
 /* ---------- article ---------- */
 .notebook-link {
   max-width: var(--measure); margin: 1rem auto 0; font: 13px var(--sans); color: var(--ink-soft);
