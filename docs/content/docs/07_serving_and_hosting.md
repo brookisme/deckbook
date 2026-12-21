@@ -30,7 +30,24 @@ The environment variables `DECKBOOK_VIEW_PASSWORD`, `DECKBOOK_COMMENT_PASSWORD` 
   changing a password logs everyone out.
 
 With `--comments-s3 s3://bucket/prefix` (and `boto3` installed), comments are kept in S3, one
-object per comment, for hosts without a lasting disk.
+object per comment (`<prefix>/<edition id>/<page>/<id>.json`), for hosts without a lasting
+disk.
+
+### Comments saved by older versions
+
+Comments are kept per edition id: `comments/<edition id>/<page>.json`, for the edition at the
+site root too. Older versions of deckbook kept the root edition's comments directly in
+`comments/<page>.json`, and other editions' comments under their `path`. Both get moved:
+
+- `deckbook serve` moves local comment files at startup, and prints each move.
+- `deckbook migrate-comments` does the same without serving. Add `--dry-run` to only list the
+  moves.
+- `deckbook migrate-comments --comments-s3 s3://bucket/prefix` moves comments kept in S3.
+
+A file (or S3 object) whose new place is already taken stays where it is, with a warning. Merge
+those by hand. Editions whose `path` is their id (`paper` in `paper/`) need no move.
+
+Comments kept in a reader's browser move to the new key the first time the page is opened.
 
 ## On a static host
 
@@ -46,7 +63,7 @@ folders whose names start with `_`.
 
 | Request | Does |
 |---------|------|
-| `GET /api/comments/<page>` | the page's comments (`<page>`: `01_intro`, or `paper/01_intro` below the root) |
+| `GET /api/comments/<page>` | the page's comments (`<page>`: `<edition id>/<page stem>`, e.g. `paper/01_intro`) |
 | `POST /api/comments/<page>` | add one from `{kind, anchor, body}` |
 | `PATCH` / `DELETE /api/comments/<page>/<id>` | change its body, or delete it |
 | `GET` / `PUT /api/notes[?file=x.md]` | read or save a note, with a revision check (409 on conflict) |
