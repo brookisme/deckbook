@@ -1,0 +1,11 @@
+# pixi environments
+.pixi/*
+!.pixi/config.toml
+site/
+comments/
+notes/
+settings.json
+auth.yaml
+__pycache__/
+*.egg-info/
+.pytest_cache/
