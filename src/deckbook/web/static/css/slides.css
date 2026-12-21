@@ -1,0 +1,60 @@
+/*
+ * slides.css: the compact, wide layout of a presentation (layout: slides), also under the paper
+ * layout. Loaded after deckbook.css.
+ * License: BSD 3-Clause
+ */
+
+/* ---------- tokens ---------- */
+:root {
+  --measure: 84rem;
+  --sidebar-w: 15rem;
+  --panel-w: 21rem;
+  --book-size: 15.5px;
+  --book-family: var(--sans);
+  --book-line: 1.5;
+}
+
+body { font: 15.5px/1.5 var(--sans); }
+
+/* ---------- top bar: the page's number and title, cut short if needed ---------- */
+.kicker {
+  text-transform: none; letter-spacing: normal; min-width: 0; flex: 0 1 auto;
+  overflow: hidden; text-overflow: ellipsis;
+}
+
+/* ---------- article (sizes in em, so A−/A+ scales them) ---------- */
+.main { padding: 0 1.6rem 2.5rem; }
+.chapter { padding-top: 0.6rem; }
+.chapter h1 {
+  font: 600 calc(1.7rem * var(--book-scale))/1.2 var(--serif); margin: 0.3rem 0 0.6rem;
+}
+.chapter h2 {
+  font: 600 calc(1.25rem * var(--book-scale))/1.25 var(--serif); margin: 1.6rem 0 0.5rem;
+  padding-top: 0.4rem;
+}
+.chapter h3 {
+  font: 600 calc(0.95rem * var(--book-scale)) var(--sans); margin: 0.9rem 0 0.35rem;
+  color: var(--accent);
+  text-transform: uppercase; letter-spacing: 0.05em;
+}
+.chapter p { margin: 0.4rem 0; }
+.chapter ul, .chapter ol { margin: 0.3rem 0; padding-left: 1.3rem; }
+.chapter li { margin: 0.1rem 0; }
+.chapter p.lede { color: var(--ink-soft); margin: 0 0 0.6rem; }
+
+.chapter table { margin: 0.4rem 0; font-size: 0.84em; width: auto; }
+.chapter th, .chapter td { padding: 0.18rem 0.5rem; }
+.chapter th { white-space: normal; vertical-align: bottom; }
+.chapter td { font-variant-numeric: tabular-nums; }
+.chapter table.wide, .col > table { width: 100%; }
+.col table { font-size: 0.8em; }
+.col td:first-child { white-space: nowrap; }
+
+.chapter img { margin: 0.3rem auto 0.1rem; border-radius: 3px; }
+.chapter img + em, .chapter p > em:only-child {
+  display: block; font-size: 0.82em; color: var(--ink-soft); text-align: center;
+}
+
+.box { margin: 0.6rem 0; padding: 0.45rem 0.8rem 0.4rem; }
+.pager { margin-top: 2rem; }
+.toc-sub li.toc-h3 a { padding-left: 0.8rem; font-size: 0.85em; }
