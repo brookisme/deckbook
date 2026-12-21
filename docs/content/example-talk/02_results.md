@@ -5,7 +5,7 @@
 :::: col
 ### The plots
 
-<<INSERT shared/plots.md>>
+[[include: shared/plots.md]]
 
 <div class="tiles">
 <div class="tile result"><em>Clover</em><b>84%</b><span>germinated</span></div>
