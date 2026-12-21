@@ -445,10 +445,38 @@ def _edition_template(project: Project, edition: Edition, template: str,
         '{{home_href}}': home_href,
         '{{home_title}}': home_title,
         '{{pdf_button}}': pdf_button,
+        '{{project_switch}}': project_switch_html(project, edition),
     }
     for key, value in fixed.items():
         out = out.replace(key, value)
     return out
+
+
+def project_switch_html(project: Project, edition: Edition) -> str:
+    """The project switcher (``switcher:``) for an edition's top bar, or ``''``.
+
+    Each entry links to its first edition's title page; the entry holding ``edition`` is
+    highlighted and links to the edition itself, so a reader stays in their group. On narrow
+    screens a ``<select>`` takes the links' place.
+    """
+    if not any(edition.id in entry.editions for entry in project.switcher):
+        return ''
+    by_id = {e.id: e for e in project.editions}
+    links, options = [], []
+    for entry in project.switcher:
+        current = edition.id in entry.editions
+        target = edition if current else by_id[entry.editions[0]]
+        folder = f'{target.path}/' if target.path else ''
+        href = html.escape(f'{edition.root}{folder}index.html')
+        label = html.escape(entry.label)
+        mark = ' class="current" aria-current="true"' if current else ''
+        links.append(f'<a href="{href}"{mark} data-editions="{" ".join(entry.editions)}">'
+                     f'{label}</a>')
+        options.append(f'<option value="{href}"{" selected" if current else ""}>{label}'
+                       '</option>')
+    return ('<nav class="project-switch" aria-label="Project">' + ''.join(links)
+            + '<select aria-label="Go to" onchange="location.href=this.value">'
+            + ''.join(options) + '</select></nav>')
 
 
 def _fill(project: Project, template: str, item: RenderedEdition, stem: str,
