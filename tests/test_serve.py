@@ -1,0 +1,248 @@
+"""
+Test Serve
+
+License: BSD 3-Clause
+"""
+#
+# IMPORTS
+#
+import http.client
+import json
+import socket
+import threading
+from pathlib import Path
+from typing import Any, Callable, Iterator, Optional
+
+import pytest
+
+from deckbook.auth import Auth
+from deckbook.build import build_project
+from deckbook.config import load_project
+from deckbook.serve import Rebuilder, edition_for, make_server, needs_session, watched_paths
+
+
+#
+# CONSTANTS
+#
+ANCHOR: dict[str, str] = {'exact': 'x', 'prefix': '', 'suffix': ''}
+
+
+#
+# PUBLIC
+#
+class Client:
+    """Requests to a running server, keeping its session cookie."""
+    def __init__(self, port: int) -> None:
+        self.port = port
+        self.cookie = ''
+
+    def request(self, method: str, path: str, body: Any = None, form: str = '',
+                headers: Optional[dict[str, str]] = None) -> tuple[int, dict[str, str], str]:
+        conn = http.client.HTTPConnection('127.0.0.1', self.port, timeout=5)
+        sent = {**(headers or {})}
+        if self.cookie:
+            sent['Cookie'] = self.cookie
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode()
+            sent['Content-Type'] = 'application/json'
+        elif form:
+            data = form.encode()
+            sent['Content-Type'] = 'application/x-www-form-urlencoded'
+        conn.request(method, path, body=data, headers=sent)
+        resp = conn.getresponse()
+        text = resp.read().decode()
+        got = {k.lower(): v for k, v in resp.getheaders()}
+        if 'set-cookie' in got:
+            self.cookie = got['set-cookie'].split(';')[0]
+        conn.close()
+        return resp.status, got, text
+
+    def json(self, method: str, path: str, body: Any = None) -> tuple[int, Any]:
+        status, _, text = self.request(method, path, body)
+        return status, json.loads(text)
+
+
+@pytest.fixture
+def served(make_project: Callable[..., Path]) -> Iterator[Callable[..., Client]]:
+    servers = []
+
+    def start(auth: Optional[Auth] = None, config_extra: str = '') -> Client:
+        root = make_project()
+        if config_extra:
+            config = (root / 'deckbook.yaml').read_text().replace(
+                '  - id: slides\n', '  - id: slides\n' + config_extra)
+            (root / 'deckbook.yaml').write_text(config)
+        project = load_project(root)
+        build_project(project)
+        server = make_server(project, port=0, auth=auth)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        servers.append(server)
+        client = Client(server.server_address[1])
+        client.root = root  # type: ignore[attr-defined]
+        return client
+
+    yield start
+    for server in servers:
+        server.shutdown()
+        server.server_close()
+
+
+def test_pages_and_comments_per_edition(served: Callable[..., Client]) -> None:
+    client = served()
+    status, _, text = client.request('GET', '/slides/01_intro.html')
+    assert status == 200 and 'data-page="slides/01_intro"' in text and 'data-auth' not in text
+    assert client.json('GET', '/api/comments/slides/01_intro') == (200, [])
+    status, comment = client.json('POST', '/api/comments/slides/01_intro',
+                                  {'kind': 'comment', 'anchor': ANCHOR, 'body': 'hi'})
+    assert status == 201 and 'author' not in comment
+    root = client.root  # type: ignore[attr-defined]
+    assert (root / 'comments' / 'slides' / '01_intro.json').is_file()
+    path = f'/api/comments/slides/01_intro/{comment["id"]}'
+    status, changed = client.json('PATCH', path, {'body': 'edited'})
+    assert status == 200 and changed['body'] == 'edited'
+    assert client.json('DELETE', path) == (200, {'deleted': comment['id']})
+    assert client.json('GET', path)[0] == 404
+    assert client.json('GET', '/api/comments/nowhere/01_intro')[0] == 404
+    assert client.json('GET', '/api/comments/01_intro')[0] == 404  # no edition at the root
+    assert client.json('POST', '/api/comments/slides/01_intro', {'body': 1})[0] == 400
+    status, _ = client.json('PUT', '/api/comments/slides/01_intro', [])
+    assert status == 405
+    status, _, _ = client.request('POST', '/api/comments/slides/01_intro',
+                                  {'kind': 'comment', 'anchor': ANCHOR, 'body': 'x'},
+                                  headers={'Origin': 'http://evil.example'})
+    assert status == 403
+
+
+def test_notes_and_settings(served: Callable[..., Client]) -> None:
+    client = served()
+    assert client.json('GET', '/api/notes') == (200, {'text': '', 'revision': '',
+                                                      'file': 'notes.md'})
+    status, saved = client.json('PUT', '/api/notes', {'text': '# 1\n', 'base_revision': ''})
+    assert status == 200 and saved['revision']
+    status, conflict = client.json('PUT', '/api/notes', {'text': 'x', 'base_revision': ''})
+    assert status == 409 and conflict['text'] == '# 1\n'
+    assert client.json('PUT', '/api/notes?file=v2.md', {'text': 'v2', 'base_revision': ''})[0] \
+        == 200
+    status, files = client.json('GET', '/api/notes/files')
+    assert [f['name'] for f in files['files']] == ['notes.md', 'v2.md']
+    assert files['folder'] == 'notes' and files['default'] == 'notes.md'
+    assert client.json('GET', '/api/notes?file=../x.md')[0] == 400
+    assert client.json('PUT', '/api/notes', {'text': 1})[0] == 400
+    assert client.json('GET', '/api/settings') == (200, {'settings': {}, 'exists': False})
+    assert client.json('PUT', '/api/settings', {'settings': {'bookFont': 'Georgia'}}) == \
+        (200, {'saved': 1})
+    assert client.json('GET', '/api/settings')[1]['exists'] is True
+    assert client.json('PUT', '/api/settings', {'nope': 1})[0] == 400
+
+
+def test_logins_protect_marked_editions(served: Callable[..., Client]) -> None:
+    client = served(Auth('view', 'comment', 'secret'), '    features:\n      password: true\n')
+    status, headers, _ = client.request('GET', '/slides/01_intro.html')
+    assert status == 303 and headers['location'] == '/login?next=/slides/01_intro.html'
+    assert client.request('GET', '/figures/plot.png')[0] == 303  # assets may be private
+    assert client.request('GET', '/static/js/deckbook.js')[0] == 200
+    status, _, text = client.request('GET', '/paper/01_intro.html')  # not protected
+    assert status == 200 and 'data-auth="on" data-role="viewer"' in text
+    assert client.request('GET', '/index.html')[0] == 200  # the home page lists them all
+    assert client.json('GET', '/api/comments/paper/01_intro')[0] == 401
+    assert client.json('GET', '/api/notes')[0] == 401
+    status, _, text = client.request('POST', '/login', form='password=bad&name=Ada&next=/')
+    assert status == 401 and 'Wrong password.' in text
+    status, headers, _ = client.request(
+        'POST', '/login', form='password=comment&name=Ada&next=/slides/01_intro.html')
+    assert status == 303 and headers['location'] == '/slides/01_intro.html' and client.cookie
+    status, _, text = client.request('GET', '/slides/01_intro.html')
+    assert status == 200 and 'data-role="commenter" data-user="Ada"' in text
+    status, comment = client.json('POST', '/api/comments/slides/01_intro',
+                                  {'kind': 'comment', 'anchor': ANCHOR, 'body': 'hi'})
+    assert status == 201 and comment['author'] == 'Ada'
+    assert client.json('GET', '/api/session') == (200, {'auth': True, 'role': 'commenter',
+                                                        'name': 'Ada'})
+    assert client.json('GET', '/api/notes')[0] == 404  # kept in the browser when hosted
+    status, headers, _ = client.request('GET', '/logout')
+    assert status == 303 and client.cookie == 'deckbook_session='
+    client.request('POST', '/login', form='password=view&next=/')
+    assert client.json('GET', '/api/comments/slides/01_intro')[0] == 403
+
+
+def test_logins_stay_off_without_protected_editions(served: Callable[..., Client]) -> None:
+    client = served(Auth('view', 'comment', 'secret'))
+    assert client.request('GET', '/slides/01_intro.html')[0] == 200
+    assert client.json('GET', '/api/session')[1]['auth'] is False
+
+
+def test_paths_belong_to_editions(make_project: Callable[..., Path]) -> None:
+    project = load_project(make_project())
+    assert edition_for(project, '/paper/01_intro.html').id == 'paper'  # type: ignore[union-attr]
+    assert edition_for(project, '/figures/a.png') is None
+    assert edition_for(project, '/index.html') is None  # the home page
+    assert not needs_session(project, '/static/css/deckbook.css')
+    assert not needs_session(project, '/paper/01_intro.html')
+
+
+def test_port_fallback_and_health(make_project: Callable[..., Path]) -> None:
+    project = load_project(make_project())
+    build_project(project)
+    blocker = socket.socket()
+    blocker.bind(('127.0.0.1', 0))
+    blocker.listen()
+    taken = blocker.getsockname()[1]
+    try:
+        server = make_server(project, port=taken, tries=3)
+        assert server.server_address[1] != taken
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        assert Client(server.server_address[1]).request('GET', '/healthz')[2] == 'ok'
+        server.shutdown()
+        server.server_close()
+        with pytest.raises(OSError):
+            make_server(project, port=taken, tries=1)
+        with pytest.raises(ValueError):
+            make_server(project, port=taken, tries=0)
+    finally:
+        blocker.close()
+
+
+def test_missing_site(make_project: Callable[..., Path]) -> None:
+    with pytest.raises(FileNotFoundError, match='deckbook build'):
+        make_server(load_project(make_project()), port=0)
+
+
+def test_rebuilder(tmp_path: Path) -> None:
+    calls: list[int] = []
+    source = tmp_path / 'a.md'
+    source.write_text('1')
+
+    def build_fn() -> None:
+        calls.append(1)
+        if source.read_text() == 'bad':
+            raise ValueError('broken')
+
+    rebuilder = Rebuilder([tmp_path], build_fn)
+    assert rebuilder.check() is None and calls == []
+    source.write_text('22')
+    assert rebuilder.check() is None and calls == [1]
+    source.write_text('bad')
+    assert 'broken' in (rebuilder.check() or '')
+    assert 'broken' in (rebuilder.check() or '') and len(calls) == 2
+
+
+def test_pages_rebuild_and_show_build_errors(make_project: Callable[..., Path]) -> None:
+    root = make_project()
+    project = load_project(root)
+    build_project(project)
+    rebuilder = Rebuilder(watched_paths(project, root / 'deckbook.yaml'),
+                          lambda: build_project(load_project(root)))
+    server = make_server(project, port=0, rebuilder=rebuilder)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    client = Client(server.server_address[1])
+    try:
+        (root / 'content/slides/02_more.md').write_text('# Changed\n')
+        status, _, text = client.request('GET', '/slides/02_more.html')
+        assert status == 200 and '<h1>Changed</h1>' in text
+        (root / 'content/slides/02_more.md').write_text('# More\n\n[x](gone.html)\n')
+        status, _, text = client.request('GET', '/slides/02_more.html')
+        assert status == 500 and 'Build failed' in text and 'gone.html' in text
+    finally:
+        server.shutdown()
+        server.server_close()
