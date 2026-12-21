@@ -8,6 +8,8 @@ The ``deckbook`` command::
     deckbook pdf [EDITION ...] [-c deckbook.yaml] [--force] [--require-pdf]      typeset PDFs
     deckbook ingest SOURCE --name NAME [-c deckbook.yaml] [--layout paper] [--force]
                                                               a paper as a new edition
+    deckbook migrate-comments [-c deckbook.yaml] [--comments-s3 URL] [--dry-run]
+                                                              move old comments to <edition>/
     deckbook serve [-c deckbook.yaml] [--port 8000] [...]     build, serve and keep rebuilding
 
 License: BSD 3-Clause
@@ -28,7 +30,7 @@ from deckbook.ingest import IngestError, ingest
 from deckbook.pdf import PdfError, ensure_pdf
 from deckbook.scaffold import KINDS, init_project
 from deckbook.snippets import SnippetError
-from deckbook.store import make_store
+from deckbook.store import make_store, migrate_local
 
 
 #
@@ -94,6 +96,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                        help='do not build first or rebuild when the content changes')
     serve.add_argument('--comments-s3', default='',
                        help='keep comments in s3://bucket/prefix (needs boto3)')
+    migrate = commands.add_parser(
+        'migrate-comments', help='move comments saved before deckbook 0.2 to <edition id>/ '
+                                 'folders (local, or S3)')
+    _add_config(migrate)
+    migrate.add_argument('--comments-s3', default='',
+                         help='migrate s3://bucket/prefix instead of the local comments folder')
+    migrate.add_argument('--dry-run', action='store_true', help='only show what would move')
     args = parser.parse_args(argv)
     try:
         if args.command == 'init':
@@ -106,6 +115,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             return 0
         if args.command == 'pdf':
             return _pdf(args.config, args.editions, args.force, args.require_pdf)
+        if args.command == 'migrate-comments':
+            return _migrate(args.config, args.comments_s3, args.dry_run)
         return _serve(args)
     except USER_ERRORS as err:
         print(f'deckbook {args.command}: {err}', file=sys.stderr)
@@ -169,6 +180,28 @@ def _pdf(config: Path, edition_ids: Sequence[str], force: bool, require: bool) -
     return status
 
 
+def _migrate(config: Path, s3_url: str, dry_run: bool) -> int:
+    project = load_project(config)
+    if s3_url:
+        store = make_store(project.serve.comments, s3_url)
+        messages = store.migrate(_edition_paths(project), dry_run)  # type: ignore[attr-defined]
+        where = s3_url
+    else:
+        messages = migrate_local(project.serve.comments, _edition_paths(project), dry_run)
+        where = str(project.serve.comments)
+    for message in messages:
+        print(message)
+    left = sum(m.startswith('left ') for m in messages)
+    moved = len(messages) - left
+    print(f'{where}: {moved} {"to move" if dry_run else "moved"}, {left} left in place'
+          + (' (their targets exist: merge them by hand)' if left else ''))
+    return 0
+
+
+def _edition_paths(project: Project) -> list[tuple[str, str]]:
+    return [(e.id, e.path) for e in project.editions]
+
+
 def _serve(args: argparse.Namespace) -> int:
     from deckbook.serve import Rebuilder, make_server, watched_paths  # only the server needs it
     config = args.config / CONFIG_NAME if args.config.is_dir() else args.config
@@ -179,6 +212,9 @@ def _serve(args: argparse.Namespace) -> int:
         rebuilder = Rebuilder(watched_paths(project, config),
                               lambda: build_project(load_project(config)))
     auth = load_auth(project.serve.auth_file)
+    if not args.comments_s3:
+        for message in migrate_local(project.serve.comments, _edition_paths(project)):
+            print(f'comments: {message}')
     store = make_store(project.serve.comments, args.comments_s3 or None)
     server = make_server(project, None, args.host, args.port, args.tries, rebuilder, auth, store)
     host, port = server.server_address[:2]
