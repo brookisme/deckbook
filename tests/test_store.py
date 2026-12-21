@@ -13,8 +13,9 @@ from typing import Any
 
 import pytest
 
-from deckbook.store import (CommentError, LocalStore, S3Store, make_store, new_comment,
-                            parse_s3_url, updated_comment, validate_comments, validate_page_id)
+from deckbook.store import (CommentError, LocalStore, S3Store, make_store, migrate_local,
+                            new_comment, parse_s3_url, updated_comment, validate_comments,
+                            validate_page_id)
 
 
 #
@@ -115,3 +116,68 @@ def test_s3_urls(tmp_path: Path) -> None:
         parse_s3_url('https://x')
     assert isinstance(make_store(tmp_path), LocalStore)
     assert isinstance(make_store(tmp_path, 's3://b-1/p', FakeS3()), S3Store)
+
+
+ANCHOR: dict[str, str] = {'exact': 'x', 'prefix': '', 'suffix': ''}
+EDITIONS: list[tuple[str, str]] = [('book', ''), ('slides', 'talk'), ('paper', 'paper')]
+
+
+def comment_file(path: Path, text: str = 'x') -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps([new_comment({'anchor': ANCHOR, 'body': text})]))
+    return path
+
+
+def test_pdf_page_anchors() -> None:
+    comment = new_comment({'anchor': {**ANCHOR, 'page': 3}, 'body': ''})
+    assert comment['anchor']['page'] == 3
+    assert 'page' not in new_comment({'anchor': ANCHOR, 'body': ''})['anchor']
+    for page in (0, -1, 'two', 2.5, True, 10 ** 6):
+        with pytest.raises(CommentError, match='page'):
+            new_comment({'anchor': {**ANCHOR, 'page': page}, 'body': ''})
+
+
+def test_migrate_local(tmp_path: Path) -> None:
+    comments = tmp_path / 'comments'
+    comment_file(comments / '01_intro.json', 'root')
+    comment_file(comments / '02_more.json', 'old')
+    comment_file(comments / 'book/02_more.json', 'new')  # the target exists: leave the old one
+    comment_file(comments / 'talk/01_a.json')
+    comment_file(comments / 'paper/01_p.json')  # path == id: nothing to do
+    messages = migrate_local(comments, EDITIONS, dry_run=True)
+    assert (comments / '01_intro.json').is_file() and len(messages) == 3
+    messages = migrate_local(comments, EDITIONS)
+    assert messages == ['moved comments/01_intro.json -> comments/book/01_intro.json',
+                        'left comments/02_more.json: comments/book/02_more.json exists',
+                        'moved comments/talk/01_a.json -> comments/slides/01_a.json']
+    assert json.loads((comments / 'book/01_intro.json').read_text())[0]['body'] == 'root'
+    assert json.loads((comments / 'book/02_more.json').read_text())[0]['body'] == 'new'
+    assert (comments / '02_more.json').is_file() and not (comments / 'talk').exists()
+    assert (comments / 'paper/01_p.json').is_file()
+    assert migrate_local(comments, EDITIONS) == [
+        'left comments/02_more.json: comments/book/02_more.json exists']
+    assert migrate_local(tmp_path / 'none', EDITIONS) == []
+
+
+def test_migrate_ambiguous_path(tmp_path: Path) -> None:
+    comments = tmp_path / 'comments'
+    comment_file(comments / 'paper/01.json')
+    assert migrate_local(comments, [('a', 'paper'), ('paper', 'p')]) == []  # paper is an id
+
+
+def test_migrate_s3() -> None:
+    client = FakeS3()
+    store = S3Store('bucket', 'site', client)
+    for key in ('site/01_intro/c1.json', 'site/talk/01_a/c2.json', 'site/paper/01_p/c3.json',
+                'site/02_more/c4.json', 'site/book/02_more/c4.json', 'other/01_x/c5.json'):
+        client.objects[key] = json.dumps({'id': key[-7:-5], 'anchor': ANCHOR,
+                                          'body': key}).encode()
+    assert len(store.migrate(EDITIONS, dry_run=True)) == 3
+    messages = store.migrate(EDITIONS)
+    assert messages == ['moved site/01_intro/c1.json -> site/book/01_intro/c1.json',
+                        'left site/02_more/c4.json: site/book/02_more/c4.json exists',
+                        'moved site/talk/01_a/c2.json -> site/slides/01_a/c2.json']
+    assert sorted(client.objects) == ['other/01_x/c5.json', 'site/02_more/c4.json',
+                                      'site/book/01_intro/c1.json', 'site/book/02_more/c4.json',
+                                      'site/paper/01_p/c3.json', 'site/slides/01_a/c2.json']
+    assert [c['body'] for c in store.list_comments('book/01_intro')] == ['site/01_intro/c1.json']
