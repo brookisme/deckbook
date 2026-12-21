@@ -6,6 +6,13 @@ storage_key: deckbook-docs
 features:
   print: true
   home_button: true
+# The project switcher at the top of every page: the docs, the book, and the presentation
+# (a group: the talk keeps its own Presentation | Paper toggle).
+switcher:
+  - edition: docs
+    label: Docs
+  - example-book
+  - {group: talk, label: Example presentation}
 editions:
   - id: docs
     title: deckbook documentation
