@@ -1,0 +1,40 @@
+# Publish a release to PyPI when a version tag (vX.Y.Z) is pushed: `pixi run release` makes and
+# pushes the tag. Uses PyPI Trusted Publishing, so no API token is stored anywhere. One-time setup
+# on pypi.org (Your account > Publishing > Add a pending publisher): project deckbook, owner
+# brookisme, repository deckbook, workflow publish.yml, environment pypi.
+name: publish
+
+on:
+  push:
+    tags: ['v*']
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: prefix-dev/setup-pixi@v0.8.1
+      - run: pixi run test
+      - name: tag matches the package version
+        run: |
+          version=$(pixi run python -c "import deckbook; print(deckbook.__version__)")
+          test "v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME != v$version"; exit 1; }
+      - run: pixi run package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/deckbook/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
