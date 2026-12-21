@@ -21,4 +21,4 @@ Clover came up more often and grew faster.
 ::::
 :::::
 
-<<INSERT shared/disclaimer.md>>
+[[include: shared/disclaimer.md]]
