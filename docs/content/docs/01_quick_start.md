@@ -10,7 +10,8 @@ pip install .            # or: pixi install, then prefix commands with `pixi run
 ```
 
 It depends only on `markdown-it-py`, `mdit-py-plugins` and `pyyaml`. KaTeX (for maths) and
-marked (for markdown in comments and notes) are bundled, so built sites work offline.
+marked (for markdown in comments and notes) are bundled, so built sites work offline. So are
+PDF.js and pdf-lib, for [PDF editions](10_pdf_edition.html).
 
 ## Start a project
 
