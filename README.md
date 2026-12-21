@@ -219,7 +219,7 @@ serve:
   host: 127.0.0.1
   port: 8000               # tries the next port up if it is taken
   port_tries: 5
-  comments: comments       # comments/<edition>/<page>.json
+  comments: comments       # comments/<edition id>/<page>.json
   notes: notes             # notes/notes.md and any other note files
   notes_file: notes.md
   settings: settings.json
@@ -310,11 +310,21 @@ session_secret: …       # any long random string (keeps sessions across restar
 
 Protected editions and the assets need a login; unprotected editions stay open, read-only.
 Commenters edit and delete only their own comments, and notes and settings stay in each browser.
-Wrong passwords are rate-limited. `--comments-s3 s3://bucket/prefix` keeps comments in S3 for
-hosts without a lasting disk.
+Wrong passwords are rate-limited. `--comments-s3 s3://bucket/prefix` keeps comments in S3
+(`<prefix>/<edition id>/<page>/<id>.json`) for hosts without a lasting disk.
+
+Comments are kept per edition id, the root edition included. Comments saved by older versions
+are moved to that layout:
+
+- the root edition's `comments/<page>.json`, and other editions' comments kept under their
+  `path`, are moved by `deckbook serve` at startup;
+- `deckbook migrate-comments [--dry-run]` does the same without serving;
+- `deckbook migrate-comments --comments-s3 URL` moves comments in S3.
+
+A comment whose new place is taken is left where it is, with a warning.
 
 API: `GET|POST /api/comments/<page>`, `PATCH|DELETE /api/comments/<page>/<id>` (`<page>` is
-`01_intro`, or `paper/01_intro` below the root), `GET|PUT /api/notes[?file=x.md]` (revision check,
+`<edition id>/<page stem>`, e.g. `paper/01_intro`), `GET|PUT /api/notes[?file=x.md]` (revision check,
 409 on conflict), `GET /api/notes/files`, `GET|PUT /api/settings`, `GET /api/session`.
 
 ## CLI
@@ -324,6 +334,7 @@ deckbook init [FOLDER] [--title TITLE] [--kind book|talk]
 deckbook build [-c CONFIG] [-o OUT] [--force-pdf] [--require-pdf]
 deckbook pdf [EDITION ...] [-c CONFIG] [--force] [--require-pdf]
 deckbook ingest SOURCE --name NAME [-c CONFIG] [--layout paper|book|slides] [--force]
+deckbook migrate-comments [-c CONFIG] [--comments-s3 URL] [--dry-run]
 deckbook serve [-c CONFIG] [--host H] [--port P] [--tries N] [--no-rebuild] [--comments-s3 URL]
 deckbook --version
 ```
