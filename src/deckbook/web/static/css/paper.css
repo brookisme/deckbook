@@ -1,0 +1,71 @@
+/*
+ * paper.css: the paper layout (layout: paper), a single readable column of serif prose laid out
+ * as a journal article: numbered sections, figures and tables, boxes as run-in prose. Loaded
+ * after slides.css.
+ * License: BSD 3-Clause
+ */
+
+/* ---------- paper: page ---------- */
+.layout-paper { --measure: 44rem; --book-size: 17px; --book-family: var(--serif);
+                --book-line: 1.6; font: 17px/1.6 var(--serif); }
+.layout-paper .topbar { max-width: 60rem; }
+.layout-paper .chapter { padding-top: 1.4rem; }
+.layout-paper .chapter h1 { font: 600 calc(1.9rem * var(--book-scale))/1.2 var(--serif); margin: 0.6rem 0 1rem; }
+.layout-paper .chapter h1 .sec-num,
+.layout-paper .chapter h2 .sec-num { color: var(--accent); margin-right: 0.35em; }
+.layout-paper .chapter h2 {
+  font: 600 calc(1.35rem * var(--book-scale))/1.25 var(--serif); margin: 2.2rem 0 0.6rem; padding-top: 0.5rem;
+  border-top: 1px solid var(--rule);
+}
+.layout-paper .chapter h3 {
+  font: italic 600 calc(1.08rem * var(--book-scale)) var(--serif); color: var(--ink); text-transform: none;
+  letter-spacing: 0; margin: 1.4rem 0 0.4rem;
+}
+.layout-paper .chapter p { margin: 0.7rem 0; }
+.layout-paper .chapter p.lede { font-style: italic; }
+.layout-paper .chapter p.authors { font: 1rem var(--sans); color: var(--ink-soft); margin: 0 0 1rem; }
+.layout-paper .chapter ul, .layout-paper .chapter ol { margin: 0.5rem 0; padding-left: 1.5rem; }
+.layout-paper .chapter li { margin: 0.2rem 0; }
+
+/* columns become one flowing column */
+.layout-paper .flow > :first-child { margin-top: 0; }
+
+/* tables: full-width when they need it, scroll sideways when wider than the column */
+.layout-paper .chapter table {
+  display: block; max-width: 100%; overflow-x: auto; margin: 1rem auto;
+  font: 0.78em/1.35 var(--sans); width: max-content;
+}
+.layout-paper .chapter table + p > em:only-child,
+.layout-paper .chapter table + p em:first-child:last-child { font-size: 0.9em; }
+
+/* table captions: numbered, above the table */
+.layout-paper .chapter p.table-caption {
+  font: 0.86em/1.45 var(--sans); color: var(--ink-soft); margin: 1.4rem 0 0.2rem;
+}
+.layout-paper .chapter p.table-caption + table { margin-top: 0.3rem; }
+.layout-paper .tab-num { font-weight: 600; color: var(--ink); }
+
+/* figures: numbered, caption below */
+.layout-paper figure.paper-figure { margin: 1.4rem 0; }
+.layout-paper figure.paper-figure img { margin: 0 auto 0.4rem; max-width: 100%; }
+.layout-paper .chapter img { max-height: 80vh; width: auto; }
+.layout-paper figure.paper-figure figcaption {
+  font: 0.86em/1.45 var(--sans); color: var(--ink-soft); text-align: left;
+}
+.layout-paper .fig-num { font-weight: 600; color: var(--ink); }
+.layout-paper .col-fill { position: static; min-height: 0; }
+.layout-paper .col-fill img { position: static; height: auto; }
+
+/* boxes (takeaways, next steps, notes, …): prose with a run-in heading, no callout */
+.layout-paper .runin-box { margin: 0.9rem 0; }
+.layout-paper .runin { font-weight: 600; color: var(--ink); }
+.layout-paper .runin-head { margin-bottom: 0.2rem; }
+.layout-paper .runin-head + ul, .layout-paper .runin-head + ol { margin-top: 0.2rem; }
+
+/* title page: authors and abstract */
+.layout-paper .chapter p.affiliations { font: 0.9rem var(--sans); color: var(--ink-soft); }
+.layout-paper .chapter p.keywords { font-size: 0.95em; }
+
+/* title page: the overview reads as a summary */
+.layout-paper .overview { display: table; width: 100%; font-size: 0.85em; }
+.layout-paper .resources ul { grid-template-columns: 1fr; }
