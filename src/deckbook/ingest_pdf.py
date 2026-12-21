@@ -118,6 +118,7 @@ def shape(markdown: str, work: Path, method: str, base: Path,
     document = Document(title=title, method=method)
     markdown = _figures(markdown, base, work / 'figures', document)
     markdown = _captions(markdown)
+    markdown = _join_paragraphs(markdown)
     markdown = NOT_DECODED_RE.sub('<!-- ingest: check formula not decoded -->', markdown)
     markdown = IMAGE_PLACEHOLDER_RE.sub('<!-- ingest: check picture without an image -->',
                                         markdown)
@@ -221,14 +222,23 @@ def _docling_markdown(pdf: Path, out: Path) -> Optional[str]:
 
 
 def _title(markdown: str) -> tuple[str, str]:
-    """The first ``#`` heading is the title (docling writes the title as ``#``, sections ``##``)."""
+    """The paper's title, and the markdown without it.
+
+    The title is the first heading if it is ``#`` (docling's title, the fallback's), or if it is
+    unnumbered, not a known section name, and has little text under it (authors at most).
+    """
     lines = markdown.split('\n')
-    for i, line in enumerate(lines):
-        match = HEADING_RE.match(line)
-        if match:
-            if len(match['hashes']) == 1:
-                return match['title'], '\n'.join(lines[:i] + lines[i + 1:])
-            return '', markdown
+    heads = [i for i, line in enumerate(lines) if HEADING_RE.match(line)]
+    if not heads:
+        return '', markdown
+    first = HEADING_RE.match(lines[heads[0]])
+    assert first is not None
+    title = first['title'].strip()
+    under = '\n'.join(lines[heads[0] + 1:heads[1] if len(heads) > 1 else len(lines)])
+    if len(first['hashes']) == 1 or (
+            not NUMBERED_RE.match(title) and title.strip(' .:').lower() not in TOP_TITLES
+            and title.strip(' .:').lower() != 'introduction' and len(under.strip()) < 300):
+        return title, '\n'.join(lines[:heads[0]] + lines[heads[0] + 1:])
     return '', markdown
 
 
@@ -391,6 +401,20 @@ def _is_heading(block: dict[str, Any], body: float) -> bool:
 def _escape(text: str) -> str:
     text = re.sub(r'([\\`*_$<>\[\]])', r'\\\1', text)
     return re.sub(r'^(#|\d+\.|[-+]\s)', r'\\\1', text)
+
+
+def _join_paragraphs(markdown: str) -> str:
+    """Join paragraphs that a page or column break split (``prob-`` + ``lem``)."""
+    blocks = markdown.split('\n\n')
+    out: list[str] = []
+    for block in blocks:
+        prose = bool(block) and not re.match(r'^\s*([#|!<$*\-+>`]|\d+\.|Table:)', block)
+        if out and prose and out[-1] and not re.match(r'^\s*([#|!<$>`]|Table:)', out[-1]) \
+                and _continues(out[-1].rstrip(), block.lstrip()):
+            out[-1] = _join(out[-1].rstrip(), block.lstrip())
+        else:
+            out.append(block)
+    return '\n\n'.join(out)
 
 
 def _continues(previous: str, text: str) -> bool:
