@@ -33,7 +33,7 @@ import yaml
 # CONSTANTS
 #
 CONFIG_NAME: str = 'deckbook.yaml'
-LAYOUTS: tuple[str, ...] = ('book', 'slides', 'paper')
+LAYOUTS: tuple[str, ...] = ('book', 'slides', 'paper', 'pdf')
 FEATURES: dict[str, bool] = {
     'toc': True,
     'comments': True,
@@ -72,6 +72,8 @@ LAYOUT_DEFAULTS: dict[str, dict[str, Any]] = {
     'paper': {'toc_groups': ('Contents', 'Appendix'), 'toc_depth': 3,
               'kicker': '[{label}] {title}', 'appendix_kicker': '[{label}] {title}',
               'appendix_prefix': ''},
+    'pdf': {'toc_groups': ('Outline', 'Pages'), 'toc_depth': 2, 'kicker': '',
+            'appendix_kicker': '', 'appendix_prefix': ''},
 }
 """Per-layout defaults for the contents sidebar and the labels in the top bar."""
 SLUG_RE: re.Pattern[str] = re.compile(r'^[a-z0-9][a-z0-9_-]{0,63}$')
@@ -139,9 +141,10 @@ class Edition:
         label: Shown in the edition switch and on the home page (default: the id, capitalised).
         description: One line for the home page.
         source: Folder under ``content/`` holding the edition's markdown (``.``: ``content/``
-            itself).
+            itself); for a ``pdf`` edition, its PDF file under ``content/``.
         path: Folder under the site where it is written (``''``: the site root).
-        layout: ``book``, ``slides`` or ``paper``.
+        layout: ``book``, ``slides``, ``paper``, or ``pdf`` (an existing PDF, annotated in the
+            browser).
         group: Editions sharing a group get a switch in the top bar that links each page to its
             match in the others (``''``: none).
         features: Reader features, after merging the project's defaults (see :data:`FEATURES`).
@@ -278,7 +281,7 @@ class Project:
         raise KeyError(edition_id)
 
     def source_dir(self, edition: Edition) -> Path:
-        """The folder of an edition's markdown sources."""
+        """The folder of an edition's markdown sources (a PDF edition's PDF file)."""
         return (self.content / edition.source).resolve()
 
     def group_of(self, edition: Edition) -> list[Edition]:
@@ -404,9 +407,21 @@ def _edition(item: Any, index: int, count: int, features: dict[str, bool], root:
     toc_depth = data.get('toc_depth', defaults['toc_depth'])
     if toc_depth not in (2, 3):
         raise ConfigError(f'{here}.toc_depth: expected 2 or 3, got {toc_depth!r}')
+    if layout == 'pdf' and 'source' not in data:
+        raise ConfigError(f'{here}.source: a pdf edition needs "source: <file>.pdf" (a PDF '
+                          'under content/)')
     source = _as_text(data.get('source', edition_id), f'{here}.source').strip('/') or '.'
     if Path(source).is_absolute() or '..' in Path(source).parts:
         raise ConfigError(f'{here}.source: must be a folder inside content/, got {source!r}')
+    if layout == 'pdf':
+        if not source.lower().endswith('.pdf'):
+            raise ConfigError(f'{here}.source: a pdf edition\'s source is a .pdf file under '
+                              f'content/, got {source!r}')
+        for key in ('group', 'pdf', 'pdf_name'):
+            if key in data:
+                raise ConfigError(f'{here}.{key}: not available in a pdf edition'
+                                  + (' (it offers its PDF already)' if key != 'group' else
+                                     ' (its pages cannot be matched with other editions)'))
     notebooks = data.get('notebooks')
     pdf = data.get('pdf')
     pdf_build = _pdf_spec(pdf, root, edition_id, f'{here}.pdf')
