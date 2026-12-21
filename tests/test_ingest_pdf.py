@@ -8,6 +8,7 @@ License: BSD 3-Clause
 #
 # IMPORTS
 #
+import os
 from pathlib import Path
 
 import pytest
@@ -25,7 +26,9 @@ pymupdf = pytest.importorskip('pymupdf')
 BODY: str = ('Cover crops protect the soil between seasons and their establishment speed matters '
              'because bare soil erodes quickly when it rains and the wind blows over the field.')
 CONFIG: str = 'title: Reading\neditions:\n  - id: book\n    path: \'\'\n'
-DOCLING_MARKDOWN: str = """# A Docling Paper
+DOCLING_MARKDOWN: str = """## A Docling Paper
+
+Ada Example, Bob Sample
 
 ## Abstract
 
@@ -33,7 +36,9 @@ We study things with $x$.
 
 ## 1 Introduction
 
-Text before.
+Text before a prob-
+
+lem that continues.
 
 $$y = a x + b$$
 
@@ -151,6 +156,8 @@ def test_docling_mocked(tmp_path: Path, project: Path, monkeypatch: pytest.Monke
     assert found['index.md'].startswith('# A Docling Paper\n')
     assert '**Abstract.** We study things with $x$.' in found['index.md']
     intro = found['01_introduction.md']
+    assert 'Ada Example, Bob Sample' in found['index.md']
+    assert 'Text before a problem that continues.' in intro
     assert '$$y = a x + b$$' in intro and 'ingest: check formula not decoded' in intro
     methods = found['02_methods.md']
     assert methods.startswith('# Methods\n') and '## Data' in methods
@@ -181,3 +188,16 @@ def test_arxiv_pdf_only(tmp_path: Path) -> None:
 def test_relevel() -> None:
     text = ingest_pdf._relevel('## 1 Intro\n## 1.1 Part\n### Odd\n## Appendix\n## A.1 Proof\n')
     assert text.split('\n') == ['# Intro', '## Part', '## Odd', 'DBAPPENDIXX', '## Proof', '']
+
+
+@pytest.mark.skipif(not ingest_pdf.docling_available()
+                    or not os.environ.get('DECKBOOK_TEST_DOCLING'),
+                    reason='needs docling (pixi -e ingest) and DECKBOOK_TEST_DOCLING=1 '
+                           '(it downloads models)')
+def test_real_docling(tmp_path: Path, project: Path) -> None:
+    report = ingest(str(make_pdf(tmp_path / 'paper.pdf')), 'docl', project)
+    found = pages(project, 'docl')
+    assert report.method == 'PDF (docling)'
+    assert found['index.md'].startswith('# A Synthetic Paper on Clover\n')
+    assert 'well-known problem in farming' in found['01_introduction.md']
+    assert '## Data' in found['02_methods.md'] and 'A1_proofs.md' in found
