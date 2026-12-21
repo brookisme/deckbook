@@ -28,13 +28,19 @@ const COMMENT_MATH_PATTERNS = [
 /**
  * Facts about this page, written by the builder on <body>: `root` is the path back to the site
  * root ('' or '../'), `store` prefixes every localStorage key (one per project), `file` is the
- * page's HTML file and `id` its comment key (`<edition path>/<stem>` outside the root edition).
+ * page's HTML file, `id` its old comment key (`<edition path>/<stem>`, or `<stem>` at the root;
+ * kept to move comments saved in the browser before `comments`), `comments` its comment key
+ * (`<edition id>/<stem>`), `edition` the edition id, and `pdfs` maps each PDF edition's id to
+ * its folder (for note links like `[p. 3](#reading:p3)`).
  */
 const DECKBOOK_PAGE = Object.freeze({
   root: document.body.dataset.root || '',
   store: document.body.dataset.store || 'deckbook',
   file: document.body.dataset.file || 'index.html',
   id: document.body.dataset.page || 'index',
+  comments: document.body.dataset.comments || document.body.dataset.page || 'index',
+  edition: document.body.dataset.edition || '',
+  pdfs: Object.freeze(JSON.parse(document.body.dataset.pdfs || '{}')),
 });
 
 /** localStorage key remembering whether the contents sidebar is hidden. */
