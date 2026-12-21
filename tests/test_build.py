@@ -38,6 +38,12 @@ def test_builds_every_edition_and_the_home_page(make_project: Callable[..., Path
     assert 'slides: 4 pages' in result.summary().replace(' (slides)', '')
 
 
+def test_site_has_nojekyll(make_project: Callable[..., Path], tmp_path: Path) -> None:
+    root = make_project()
+    build_project(load_project(root), tmp_path / 'out')
+    assert (tmp_path / 'out/.nojekyll').read_text() == ''
+
+
 def test_page_fields(make_project: Callable[..., Path]) -> None:
     root = make_project()
     build_project(load_project(root))
