@@ -174,6 +174,17 @@ def test_build_offers_the_pdf(project: Project, fake_typeset: list[str]) -> None
     assert 'PDF built' in build_project(project, force_pdf=True).summary()
 
 
+def test_typeset_pdf_with_its_own_download_name(project: Project,
+                                               fake_typeset: list[str]) -> None:
+    config = project.root / 'deckbook.yaml'
+    config.write_text(config.read_text().replace(
+        'pdf: auto', 'pdf: {engine: typst, name: paper.pdf}\n    pdf_name: long-name.pdf'))
+    build_project(load_project(project.root))
+    page = (project.site / 'paper/01_intro.html').read_text()
+    assert 'href="paper.pdf" download="long-name.pdf"' in page
+    assert (project.site / 'paper/paper.pdf').is_file()
+
+
 def test_build_without_tools(project: Project, monkeypatch: pytest.MonkeyPatch) -> None:
     no_tools(monkeypatch)
     result = build_project(project)
