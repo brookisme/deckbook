@@ -46,7 +46,7 @@ serve:
 
 Paths are relative to the config file. Unknown keys are errors, since they are usually typos.
 Every message names the key, for example
-`deckbook.yaml: editions[paper].layout: expected one of book, slides, paper, got 'deck'`.
+`deckbook.yaml: editions[paper].layout: expected one of book, slides, paper, pdf, got 'deck'`.
 
 ## Edition keys
 
@@ -56,10 +56,10 @@ Every message names the key, for example
 | `title` | `index.md`'s title, else the project's | shown in the sidebar and page titles |
 | `label` | the id, capitalised | shown in the edition switch and on the home page |
 | `description` | | one line for the home page |
-| `source` | the id | folder under `content/` (`.` for `content/` itself) |
+| `source` | the id | folder under `content/` (`.` for `content/` itself); for `layout: pdf`, the PDF file under `content/` |
 | `path` | `''` with one edition, else the id | folder in the site (`''`: the root) |
-| `layout` | `book` | `book`, `slides` or `paper` |
-| `group` | | editions in one group get the edition switch |
+| `layout` | `book` | `book`, `slides`, `paper`, or `pdf` (an existing PDF, see [PDF edition](10_pdf_edition.html)) |
+| `group` | | editions in one group get the edition switch (not for `pdf`) |
 | `features` | the project's | per-edition feature changes |
 | `toc_groups` | per layout | the two sidebar headings, e.g. `[Chapters, Appendices]` |
 | `toc_depth` | 2 (book), 3 | headings listed under the current page: 2 for `##`, 3 adds `###` |
