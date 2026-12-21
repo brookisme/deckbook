@@ -47,3 +47,11 @@ pymupdf = ">=1.28.0,<3"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.pixi.feature.ingest.dependencies]
+docling = "*"
+
+[tool.pixi.environments]
+# The PDF ingest (deckbook ingest x.pdf) uses docling, which is large: keep it out of the
+# default environment. Run it with: pixi run -e ingest deckbook ingest x.pdf --name bob
+ingest = ["ingest"]
