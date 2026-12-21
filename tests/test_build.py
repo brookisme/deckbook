@@ -219,6 +219,79 @@ def test_switch_targets() -> None:
                                                   '02_b': '05_z', '03_c': 'index'}
 
 
+def make_pdf(path: Path, pages: int = 3, title: str = 'A Synthetic Paper') -> Path:
+    """A small PDF with text on every page (written with PyMuPDF)."""
+    pymupdf = pytest.importorskip('pymupdf')
+    document = pymupdf.open()
+    for n in range(1, pages + 1):
+        document.new_page().insert_text((72, 72), f'Page {n} says something about soil.')
+    document.set_metadata({'title': title})
+    path.parent.mkdir(parents=True, exist_ok=True)
+    document.save(path)
+    return path
+
+
+def test_pdf_edition_build(tmp_path: Path) -> None:
+    (tmp_path / 'content/book').mkdir(parents=True)
+    (tmp_path / 'content/book/01_a.md').write_text('# A\n')
+    make_pdf(tmp_path / 'content/papers/smith 2020.pdf')
+    project = parse_project({'title': 'T', 'features': {'print': True}, 'editions': [
+        {'id': 'book', 'source': 'book', 'path': ''},
+        {'id': 'reading', 'layout': 'pdf', 'source': 'papers/smith 2020.pdf'}]}, tmp_path)
+    result = build_project(project)
+    assert 'reading (pdf): 3 PDF pages' in result.summary()
+    site = tmp_path / 'site'
+    page = (site / 'reading/index.html').read_text()
+    assert '<title>A Synthetic Paper' in page
+    assert 'data-comments="reading/smith-2020"' in page and 'class="layout-pdf' in page
+    assert 'static/js/pdfview.mjs' in page and 'static/vendor/pdfjs/pdf_viewer.css' in page
+    assert 'id="pdf-container"' in page and 'data-src="smith 2020.pdf"' in page
+    assert 'id="pdf-outline"' in page and 'id="pdf-page-list"' in page
+    assert 'id="pdf-export"' in page and 'id="pdf-page-comment"' in page
+    assert 'id="download-pdf"' in page and 'id="print-page"' not in page
+    assert (site / 'reading/smith 2020.pdf').read_bytes() == \
+        (tmp_path / 'content/papers/smith 2020.pdf').read_bytes()
+    sections = (site / 'reading/sections.js').read_text()
+    index = json.loads(sections.removeprefix('window.BOOK_SECTIONS = ').rstrip().rstrip(';'))
+    assert list(index['items']) == ['p1', 'p2', 'p3']
+    assert index['items']['p2'] == {'page': 'index.html', 'anchor': 'page=2', 'title': 'p. 2',
+                                    'kind': 'page'}
+    for name in ('pdfjs/pdf.min.mjs', 'pdfjs/pdf.worker.min.mjs', 'pdfjs/pdf_viewer.mjs',
+                 'pdfjs/LICENSE', 'pdfjs/cmaps', 'pdfjs/standard_fonts', 'pdf-lib/pdf-lib.min.js',
+                 'pdf-lib/LICENSE.md'):
+        assert (site / 'static/vendor' / name).exists(), name
+    book = (site / '01_a.html').read_text()
+    assert 'data-pdfs="{&quot;reading&quot;: &quot;reading/&quot;}"' in book
+    assert 'id="print-page"' in book
+
+
+def test_pdf_edition_title_and_errors(tmp_path: Path) -> None:
+    (tmp_path / 'content').mkdir()
+    make_pdf(tmp_path / 'content/x.pdf', pages=1, title='')
+    project = parse_project({'title': 'T', 'editions': [
+        {'id': 'r', 'layout': 'pdf', 'source': 'x.pdf'}]}, tmp_path)
+    build_project(project)
+    assert '<title>x' in (tmp_path / 'site/index.html').read_text()
+    project = parse_project({'title': 'T', 'editions': [
+        {'id': 'r', 'layout': 'pdf', 'source': 'gone.pdf', 'title': 'Named'}]}, tmp_path)
+    with pytest.raises(BuildError, match='r: PDF not found'):
+        build_project(project)
+
+
+def test_pdf_vendors_only_with_a_pdf_edition(make_project: Callable[..., Path]) -> None:
+    root = make_project()
+    build_project(load_project(root))
+    vendor = root / 'site/static/vendor'
+    assert (vendor / 'katex').is_dir()
+    assert not (vendor / 'pdfjs').exists() and not (vendor / 'pdf-lib').exists()
+    assert 'data-pdfs="{}"' in (root / 'site/slides/01_intro.html').read_text()
+
+
+def test_pdf_page_id() -> None:
+    assert build.pdf_page_id(Path('a/Smith et al. (2020).pdf')) == 'Smith-et-al-2020'
+    assert build.pdf_page_id(Path('x/....pdf')) == 'pdf'
+
+
 def switcher_project(tmp_path: Path, switcher: object) -> Path:
     root = tmp_path / 'sw'
     for folder in ('docs', 'book', 'talk', 'paper'):
