@@ -3,8 +3,8 @@
 Build books, presentations and papers from one folder of markdown.
 
 A deckbook project is a `content/` folder and a `deckbook.yaml`. Each document built from it is an
-**edition**: a book, a slide-style presentation, a journal-style paper, or all three. Every edition
-gets the same reader:
+**edition**: a book, a slide-style presentation, a journal-style paper, or all three. An edition
+can also be an existing PDF, read and annotated as it is. Every edition gets the same reader:
 
 - a contents sidebar;
 - highlights and comments on any selected text;
@@ -19,9 +19,9 @@ comment on. The built site is static, so it also works from disk or on GitHub Pa
 reader keeps comments and notes in the browser.
 
 The documentation is itself a deckbook project: [`docs/`](docs/), built by `pixi run docs` and
-published by [`.github/workflows/pages.yml`](.github/workflows/pages.yml). It has four
-editions: the docs, an example book, and an example presentation with its paper (and the paper's
-typeset PDF).
+published by [`.github/workflows/pages.yml`](.github/workflows/pages.yml). It has five
+editions: the docs, an example book, an example presentation with its paper (and the paper's
+typeset PDF), and that PDF as a PDF edition.
 
 ## Install
 
@@ -195,7 +195,7 @@ editions:
     description: …         # one line for the home page
     source: presentation   # folder under content/ (default: the id; `.` for content/ itself)
     path: ''               # folder in the site ('' = root; default: '' alone, else the id)
-    layout: slides         # book | slides | paper
+    layout: slides         # book | slides | paper | pdf (an existing PDF, see PDF edition)
     group: talk            # editions in one group get the switch
     features: {notes: false}
     toc_groups: [Sections, Additional material]   # sidebar headings (default per layout)
@@ -225,7 +225,7 @@ serve:
 ```
 
 Unknown keys and bad values are errors that name the key, for example
-`deckbook.yaml: editions[paper].layout: expected one of book, slides, paper, got 'deck'`.
+`deckbook.yaml: editions[paper].layout: expected one of book, slides, paper, pdf, got 'deck'`.
 
 ## PDF
 
@@ -253,6 +253,35 @@ deckbook build --require-pdf             # fail instead of warning if a PDF can'
 
 Without pandoc or Typst the build keeps the last PDF and warns that it is out of date.
 `--require-pdf` (used by the Pages workflow) makes that an error.
+
+## PDF edition
+
+```yaml
+editions:
+  - id: reading
+    layout: pdf
+    source: papers/smith-2020.pdf     # a PDF under content/
+```
+
+A `pdf` edition shows an existing PDF with PDF.js, unchanged, in the same reader:
+
+- **Pages** are drawn lazily, with a text layer and the PDF's own annotations (read-only).
+- **The sidebar** lists the PDF's outline and its pages.
+- **Keys and zoom**: ←/→ go to the previous or next page; ↑/↓ go to the previous or next outline
+  entry (or 10 pages); A−/A+ zoom; *Fit width*; `#page=N` opens page N.
+- **Comments and highlights** on selected text, and *+ Page comment* for a whole page (the only
+  kind on scanned pages, which have no text). They are kept in
+  `comments/reading/smith-2020.json`, anchored by page and text, and found again when a page is
+  drawn.
+- **Notes**: *→ Note* inserts the selected text. *Link → Note* inserts `[p. 12](#reading:p12)`,
+  which opens the PDF at that page from the rendered note on any edition.
+- **Download PDF** (instead of Print) downloads the original.
+- **Export annotated PDF** downloads a copy with the comments and highlights as standard PDF
+  annotations (pdf-lib). The original is never changed.
+
+The title is `title:`, else the PDF's metadata title, else the file name. `group` and `pdf:` are
+not allowed. PDF.js and pdf-lib are copied into the site only when there is a PDF edition. The
+viewer needs a web server (static hosting is fine); it does not run from `file://`.
 
 ## Ingest
 
@@ -348,5 +377,5 @@ into one configurable builder.
 
 ## License
 
-BSD 3-Clause; see [LICENSE](LICENSE). Bundled: KaTeX (MIT) and marked (MIT), with their licenses
-in `src/deckbook/web/static/vendor/`.
+BSD 3-Clause; see [LICENSE](LICENSE). Bundled: KaTeX (MIT), marked (MIT), PDF.js (Apache-2.0)
+and pdf-lib (MIT), with their licenses in `src/deckbook/web/static/vendor/`.
