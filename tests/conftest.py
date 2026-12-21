@@ -40,14 +40,14 @@ PAGES: dict[str, str] = {
     'figures/plot.png': '',
     'slides/index.md': '# The Talk\n\n{{overview}}\n',
     'slides/01_intro.md': ('# Intro\n<!-- result: it **works** -->\n\n## Part one\n\n'
-                           '<<INSERT shared/table.md>>\n\n![a plot](figures/plot.png)\n'),
+                           '[[include: shared/table.md]]\n\n![a plot](figures/plot.png)\n'),
     'slides/02_more.md': '# More\n\nSee [part one](01_intro.html#part-one).\n',
     'slides/A_extra.md': '# Extra\n\n{{appendix}}\n',
     'slides/A1_detail.md': '# Detail\n\nDetails.\n',
     'paper/01_intro.md': ('# Introduction {#sec:intro}\n<!-- match: 01_intro -->\n\n'
                           '## Background {#sec:bg}\n\n![The plot.](figures/plot.png){#fig:plot}\n'
                           '*A caption.*\n\nSee @fig:plot and @sec:bg.\n\n'
-                          'Table: Numbers. {#tab:n}\n\n<<INSERT shared/table.md>>\n'),
+                          'Table: Numbers. {#tab:n}\n\n[[include: shared/table.md]]\n'),
     'paper/02_refs.md': '# References\n<!-- unnumbered -->\n\nNone.\n',
     'notes/01_start.md': '# Start\n\n## First\n\n$$\nx = 1 \\tag{1.1}\n$$\n\n## Second\n',
 }
