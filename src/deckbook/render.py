@@ -16,7 +16,7 @@ Pages, in an edition's folder:
 - ``<!-- match: stem, other_stem -->`` (or ``<!-- slides: ... -->``) names the pages of the
   other editions in its group that this page corresponds to (the edition switch).
 
-Each page's title is its first ``#`` heading. Shared snippets (``<<INSERT shared/x.md>>``) are
+Each page's title is its first ``#`` heading. Shared snippets (``[[include: shared/x.md]]``) are
 expanded first (:mod:`deckbook.snippets`).
 
 Markdown: CommonMark with tables, footnotes, ``$``/``$$`` math (KaTeX in the browser; a
