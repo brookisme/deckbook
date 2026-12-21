@@ -10,8 +10,9 @@ SOURCE may be:
 - an arXiv id (``2101.01234``, ``hep-th/9901001``, with or without ``vN``) or arXiv URL: its
   source (the e-print) is downloaded;
 - a LaTeX source as a ``.zip``, ``.tar.gz``/``.tgz``/``.tar``, a gzipped ``.tex``, a ``.tex``
-  file or a folder (converted by :mod:`deckbook.ingest_latex`);
-- a ``.pdf`` with no LaTeX source (converted by :mod:`deckbook.ingest_pdf`).
+  file or a folder (converted by :mod:`deckbook.ingest_latex`).
+
+PDFs are not ingested: annotate one as it is with a ``layout: pdf`` edition instead.
 
 Spots that need a human look are marked ``<!-- ingest: check ... -->`` and listed in the report.
 Ingested papers are for personal reading: do not publish them unless their licence allows.
@@ -57,6 +58,9 @@ REFERENCE_TITLES: frozenset[str] = frozenset({'references', 'bibliography', 'wor
 HEADING_RE: re.Pattern[str] = re.compile(r'^(?P<hashes>#{1,6})\s+(?P<title>.*?)\s*$')
 FENCE_RE: re.Pattern[str] = re.compile(r'^\s*(```|~~~)')
 SLUG_LENGTH: int = 40
+PDF_MESSAGE: str = ('PDFs are not ingested. To read and annotate the PDF as it is, add an '
+                    'edition with "layout: pdf" and "source: <file>.pdf"; to convert the paper, '
+                    'pass its arXiv id or its LaTeX source (.zip, .tar.gz or folder)')
 LICENCE_NOTE: str = ('Ingested with deckbook for personal reading: do not publish it unless the '
                      "paper's licence allows.")
 
@@ -155,7 +159,7 @@ def ingest(source: str, name: str, config: Path = Path(CONFIG_NAME), layout: str
     """Ingest a paper as a new edition of a project.
 
     Args:
-        source: An arXiv id or URL, a LaTeX archive, ``.tex`` file or folder, or a PDF.
+        source: An arXiv id or URL, or a LaTeX archive, ``.tex`` file or folder.
         name: The new edition's id, also its folder under ``content/``.
         config: The project's ``deckbook.yaml`` (or its folder).
         layout: The edition's layout.
@@ -182,12 +186,8 @@ def ingest(source: str, name: str, config: Path = Path(CONFIG_NAME), layout: str
     with tempfile.TemporaryDirectory(prefix='deckbook-ingest-') as tmp:
         work = Path(tmp)
         unpacked = unpack(source, work)
-        if unpacked.suffix.lower() == '.pdf':
-            from deckbook import ingest_pdf
-            document = ingest_pdf.convert(unpacked, work / 'out')
-        else:
-            from deckbook import ingest_latex
-            document = ingest_latex.convert(unpacked, work / 'out')
+        from deckbook import ingest_latex
+        document = ingest_latex.convert(unpacked, work / 'out')
         report = write_document(document, project.content, name, force, layout)
     report.edition_added = add_edition(config_path, name, layout, document.title or name,
                                        source)
@@ -230,17 +230,18 @@ def fetch_url(url: str, dest: Path) -> Path:
 
 
 def unpack(source: str, work: Path) -> Path:
-    """Get a source ready to convert: a folder of LaTeX, or a PDF.
+    """Get a source ready to convert: a folder of LaTeX.
 
     Args:
-        source: An arXiv id or URL, an archive, a ``.tex`` file, a folder or a PDF.
+        source: An arXiv id or URL, an archive, a ``.tex`` file or a folder.
         work: An empty working folder.
 
     Returns:
-        The folder holding the LaTeX source, or the PDF's path.
+        The folder holding the LaTeX source.
 
     Raises:
-        IngestError: If the source is missing or not a known kind.
+        IngestError: If the source is missing, a PDF (also an arXiv paper whose only source is
+            its PDF), or not a known kind.
     """
     found = arxiv_id(source)
     if found:
@@ -251,6 +252,8 @@ def unpack(source: str, work: Path) -> Path:
             raise IngestError(f'could not download {url}: {err}') from err
         return _unpack_file(path, work / 'src', name=found.replace('/', '_'))
     path = Path(source).expanduser()
+    if path.suffix.lower() == '.pdf':
+        raise IngestError(f'{source}: {PDF_MESSAGE}')
     if path.is_dir():
         return path
     if not path.is_file():
@@ -421,18 +424,13 @@ def add_edition(config: Path, name: str, layout: str, title: str, source: str) -
 def _unpack_file(path: Path, dest: Path, name: str) -> Path:
     dest.mkdir(parents=True, exist_ok=True)
     data = path.read_bytes()
-    if data[:4] == b'%PDF':
-        pdf = dest / f'{name}.pdf'
-        pdf.write_bytes(data)
-        return pdf
     if data[:2] == b'\x1f\x8b':
         try:
             data = gzip.decompress(data)
         except (OSError, EOFError) as err:
             raise IngestError(f'{path}: a broken gzip file: {err}') from err
-        if data[:4] == b'%PDF':
-            (dest / f'{name}.pdf').write_bytes(data)
-            return dest / f'{name}.pdf'
+    if data[:4] == b'%PDF':
+        raise IngestError(f'{name}: only a PDF is available. {PDF_MESSAGE}')
     if data[:4] == b'PK\x03\x04':
         _extract_zip(data, dest, path)
     elif len(data) > 262 and data[257:262] == b'ustar':
@@ -444,7 +442,7 @@ def _unpack_file(path: Path, dest: Path, name: str) -> Path:
     elif b'\\documentclass' in data[:20000] or b'\\begin{document}' in data:
         (dest / f'{name}.tex').write_bytes(data)
     else:
-        raise IngestError(f'{path}: not a PDF, a zip or tar archive, or a LaTeX file')
+        raise IngestError(f'{path}: not a zip or tar archive, or a LaTeX file')
     return dest
 
 
