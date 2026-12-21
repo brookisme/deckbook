@@ -152,6 +152,7 @@ def build_project(project: Project, out_dir: Optional[Path] = None, force_pdf: b
     warnings += _prepare_pdfs(project, rendered, force_pdf, require_pdf)
     _reset(out, project)
     shutil.copytree(STATIC_DIR, out / 'static')
+    (out / '.nojekyll').write_text('')  # GitHub Pages from a branch: skip Jekyll
     if project.css:
         (out / PROJECT_CSS_DIR).mkdir(parents=True)
         for css in project.css:
