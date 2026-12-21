@@ -40,3 +40,6 @@ project (`storage_key`).
 | Ctrl Shift N / C / E | notes, comments, notes edit ⇄ rendered |
 | Ctrl Shift + − 0 | text size |
 | ? | the list of shortcuts |
+
+In a [PDF edition](10_pdf_edition.html), ← → go to the previous / next page, ↑ ↓ to the previous
+/ next outline entry, and the text-size keys zoom the PDF.
