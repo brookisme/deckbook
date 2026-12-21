@@ -280,6 +280,10 @@ class _BodyError(Exception):
 
 class _Handler(SimpleHTTPRequestHandler):
     """Static files, logins, and the comment, note and settings API."""
+    extensions_map = {**SimpleHTTPRequestHandler.extensions_map,
+                      '.mjs': 'text/javascript', '.wasm': 'application/wasm',
+                      '.pdf': 'application/pdf'}
+
     def do_GET(self) -> None:  # noqa: N802 (http.server naming)
         """Serve a page, a file, the login page or the API."""
         self._handle('GET')
