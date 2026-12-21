@@ -17,6 +17,9 @@ home:                         # the generated home page (several editions, none 
   title: Surface fuels
   intro: Markdown under the title.
   footer: Markdown at the bottom.
+switcher:                     # optional: a project switcher in the top bar (or: auto)
+  - paper
+  - {group: talk, label: Talk}
 features:                     # project-wide feature defaults
   home_button: true
   figure_zoom: true
