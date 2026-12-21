@@ -69,4 +69,4 @@ Every message names the key, for example
 | `intro` | | markdown for a generated title page (no `index.md`) |
 | `notebooks` | | folder of companion notebooks, named on the page whose file stem they start with |
 | `pdf` | | `auto`, `{engine: typst, layout: x.typ, name: y.pdf}` (typeset, see [PDF](08_pdf.html)), or the path of an existing PDF |
-| `pdf_name` | the file's name | download name of an existing PDF |
+| `pdf_name` | the file's name | download name of the PDF (an existing one, or a typeset one whose file is `name`) |
