@@ -31,7 +31,7 @@ from typing import Optional, Sequence
 
 from markdown_it import MarkdownIt
 
-from deckbook import checks, render
+from deckbook import checks, pdf, render
 from deckbook.config import FEATURES, Edition, Project
 from deckbook.render import Page
 from deckbook.snippets import read_markdown
@@ -75,6 +75,9 @@ class RenderedEdition:
         problems: Broken links, missing images and bad labels found.
         switch: For each page stem (and ``index``), the matching stem in every other edition of
             its group: ``{stem: {edition id: stem}}``.
+        pdf: The PDF to offer (an existing file, or the typeset one in the cache), or ``None``.
+        pdf_name: The name it is published and downloaded as.
+        pdf_status: For a typeset PDF: ``built``, ``cached``, ``stale`` or ``none``.
     """
     edition: Edition
     title: str
@@ -82,6 +85,9 @@ class RenderedEdition:
     index_html: str
     problems: list[str] = field(default_factory=list)
     switch: dict[str, dict[str, str]] = field(default_factory=dict)
+    pdf: Optional[Path] = None
+    pdf_name: str = ''
+    pdf_status: str = ''
 
 
 @dataclass
@@ -102,24 +108,32 @@ class BuildResult:
         lines = []
         for item in self.editions:
             where = self.site / item.edition.path if item.edition.path else self.site
+            pdf_note = f', PDF {item.pdf_status}' if item.pdf_status else ''
             lines.append(f'{item.edition.id} ({item.edition.layout}): {len(item.pages)} pages '
-                         f'-> {where}')
+                         f'-> {where}{pdf_note}')
         return '\n'.join(lines)
 
 
-def build_project(project: Project, out_dir: Optional[Path] = None) -> BuildResult:
+def build_project(project: Project, out_dir: Optional[Path] = None, force_pdf: bool = False,
+                  require_pdf: bool = False) -> BuildResult:
     """Build the whole site.
+
+    Editions with ``pdf: auto`` (or ``{engine, layout, name}``) are typeset first, unless their
+    cached PDF is still current (:func:`deckbook.pdf.ensure_pdf`).
 
     Args:
         project: The project (:func:`deckbook.config.load_project`).
         out_dir: Output folder (default: the project's ``site``); it is emptied first.
+        force_pdf: Typeset the PDFs even if they are current.
+        require_pdf: Fail if a PDF cannot be made or is out of date (instead of warning).
 
     Returns:
         What was built.
 
     Raises:
         FileNotFoundError: If an edition's folder is missing.
-        BuildError: If an edition has no pages, or the checks find problems.
+        BuildError: If an edition has no pages, the checks find problems, or (with
+            ``require_pdf``) a PDF cannot be made.
         deckbook.snippets.SnippetError: If a shared snippet cannot be inserted.
     """
     out = Path(out_dir or project.site)
@@ -135,6 +149,7 @@ def build_project(project: Project, out_dir: Optional[Path] = None) -> BuildResu
     for css in project.css:
         if not css.is_file():
             raise FileNotFoundError(f'css: stylesheet not found: {css}')
+    warnings += _prepare_pdfs(project, rendered, force_pdf, require_pdf)
     _reset(out, project)
     shutil.copytree(STATIC_DIR, out / 'static')
     if project.css:
@@ -323,6 +338,30 @@ def _link_editions(project: Project, rendered: list[RenderedEdition]) -> list[st
     return warnings
 
 
+def _prepare_pdfs(project: Project, rendered: Sequence[RenderedEdition], force: bool,
+                  require: bool) -> list[str]:
+    """Find or typeset each edition's PDF (sets ``pdf`` and ``pdf_name``); return warnings."""
+    warnings: list[str] = []
+    for item in rendered:
+        edition = item.edition
+        if edition.pdf is not None:
+            if edition.pdf.is_file():
+                item.pdf, item.pdf_name = edition.pdf, edition.pdf_name
+            else:
+                warnings.append(f'{edition.id}: pdf not found, no download button: '
+                                f'{edition.pdf}')
+        elif edition.pdf_build is not None:
+            try:
+                result = pdf.ensure_pdf(project, edition, force, require)
+            except pdf.PdfError as err:
+                raise BuildError(f'PDF: {err}') from err
+            if result.message:
+                warnings.append(result.message)
+            item.pdf, item.pdf_name = result.path, edition.pdf_build.name
+            item.pdf_status = result.status
+    return warnings
+
+
 def _reset(out: Path, project: Project) -> None:
     """Empty the output folder, refusing to delete the project or its content."""
     out = out.resolve()
@@ -342,15 +381,12 @@ def _write_edition(project: Project, item: RenderedEdition, rendered: Sequence[R
     folder.mkdir(parents=True, exist_ok=True)
     warnings: list[str] = []
     pdf_button = ''
-    if edition.pdf is not None:
-        if edition.pdf.is_file():
-            shutil.copyfile(edition.pdf, folder / edition.pdf.name)
-            pdf_button = (f'<a class="btn" id="download-pdf" '
-                          f'href="{html.escape(edition.pdf.name)}" '
-                          f'download="{html.escape(edition.pdf_name)}" '
-                          'title="Download this edition as a PDF">Download PDF</a>')
-        else:
-            warnings.append(f'{edition.id}: pdf not found, no download button: {edition.pdf}')
+    if item.pdf is not None:
+        served = item.pdf.name if edition.pdf is not None else item.pdf_name
+        shutil.copyfile(item.pdf, folder / served)
+        pdf_button = (f'<a class="btn" id="download-pdf" href="{html.escape(served)}" '
+                      f'download="{html.escape(item.pdf_name)}" '
+                      'title="Download this edition as a PDF">Download PDF</a>')
     page_template = _edition_template(project, edition, template, rendered, pdf_button)
     pages = item.pages
     for i, page in enumerate(pages):
