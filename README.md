@@ -1,0 +1,256 @@
+# deckbook
+
+Build books, presentations and papers from one folder of markdown.
+
+A deckbook project is a `content/` folder and a `deckbook.yaml`. Each document built from it is an
+**edition**: a book, a slide-style presentation, a journal-style paper, or all three. Every edition
+gets the same reader:
+
+- a contents sidebar;
+- highlights and comments on any selected text;
+- a notes panel (one markdown + LaTeX note for the whole site, with links into the text);
+- a settings panel, A−/A+ text size, and keyboard shortcuts;
+- optionally a print button, a home button, click-to-enlarge figures, a PDF download, and a
+  *Presentation | Paper* switch between related editions.
+
+`deckbook serve` keeps what readers write in plain files (`comments/`, `notes/`, `settings.json`)
+and rebuilds as you edit. With two simple passwords it can host a draft for others to read and
+comment on. The built site is static, so it also works from disk or on GitHub Pages; there the
+reader keeps comments and notes in the browser.
+
+The documentation is itself a deckbook project: [`docs/`](docs/), built by `pixi run docs` and
+published by [`.github/workflows/pages.yml`](.github/workflows/pages.yml). It has three
+editions: the docs, an example book and an example presentation.
+
+## Install
+
+Python 3.11 or later:
+
+```bash
+pip install .              # from a clone; adds the `deckbook` command
+pip install '.[s3]'        # also boto3, to keep hosted comments in S3
+```
+
+or with [pixi](https://pixi.sh): `pixi install`, then `pixi run deckbook …`. The only dependencies
+are `markdown-it-py`, `mdit-py-plugins` and `pyyaml`. KaTeX and marked are bundled, so sites work
+offline.
+
+## Quick start
+
+```bash
+deckbook init my-book --title "My Book"               # one book edition
+deckbook init my-talk --title "My Talk" --kind talk   # a presentation and a paper
+cd my-book
+deckbook serve      # build, serve at http://127.0.0.1:8000/, rebuild on every change
+deckbook build      # just build, into site/
+```
+
+`init` writes a config, example pages, a shared snippet and a `.gitignore`, and never overwrites
+existing files.
+
+## Content
+
+```text
+my-talk/
+  deckbook.yaml
+  content/
+    slides/     index.md  01_intro.md  02_results.md  A_methods.md  A4_3_details.md
+    paper/      index.md  01_introduction.md  …
+    shared/     input_groups.md   (snippets, inserted into any page)
+    figures/    plot.png          (copied to the site as is)
+```
+
+| File | Becomes |
+|------|---------|
+| `index.md` | the title page (optional: without it one is generated from the edition's `intro`) |
+| `NN_slug.md` | page `NN`: a chapter or section (`00` allowed) |
+| `X_slug.md` | appendix `X` (a capital letter) |
+| `A4_3_slug.md` | appendix page `A.4.3`, material for section 4.3 |
+
+A page's title is its first `#` heading. Comment lines deckbook reads:
+`<!-- result: … -->` (the page's key result, shown on the title page),
+`<!-- unnumbered -->`, and `<!-- match: stem, … -->` (its pages in the related editions; the
+older `<!-- slides: … -->` also works). A line `{{overview}}` on a title page becomes a linked
+table of the pages and their results; `{{appendix}}` on an appendix page lists the appendix pages
+under it.
+
+The markdown is CommonMark with tables, footnotes, heading anchors and maths (`$…$`, `$$…$$`,
+rendered by KaTeX; `\tag{2.3}` gives an equation the id `eq2.3`), plus boxes and columns:
+
+```markdown
+::: key Takeaway            <- note, key, aside, warning, derivation, index, notebook, map,
+The main result.               method, intuition, next, or your own (config `boxes`)
+:::
+
+::::: cols 3 2              <- relative widths (default: equal)
+:::: col                    <- `col fill`: an image fills it; `col eqleft`: left-aligned maths
+Left
+::::
+:::: col
+Right
+::::
+:::::
+```
+
+In the **paper** layout the same markdown reads as an article: columns flow into one, boxes
+become run-in paragraphs, and subsections, figures and tables are numbered. Labels
+(`{#sec:x}`, `{#fig:x}`, `{#tab:x}`) at the end of a heading, figure line or `Table:` caption are
+referenced with `@sec:x`, `@fig:x` and `@tab:x`.
+
+Before writing anything, a build checks for links to missing pages or anchors, missing images,
+broken snippets and bad paper labels. Any problem stops the build and leaves the last good site in
+place.
+
+## Shared snippets
+
+Write something once in `content/shared/` and insert it in any edition with a line holding only
+the marker:
+
+```markdown
+Plot-level models use these inputs:
+
+<<INSERT shared/input_groups.md>>
+```
+
+- The path is relative to `content/` and must stay inside it.
+- The marker's indentation is kept, so a snippet can sit inside a list item.
+- Snippets may insert snippets. A cycle is an error that shows the chain
+  (`paper/04.md -> shared/a.md -> shared/b.md -> shared/a.md`).
+- A missing file is an error naming the page and line (`paper/04.md:12: snippet not found: …`).
+- Markers inside fenced code blocks are left alone.
+
+## Editions
+
+Each edition is one document from one folder of `content/`, with its own path in the site,
+layout, title and features:
+
+- **book**: a serif reading column, with `Chapter 3` and `Appendix B`;
+- **slides**: wide, compact pages for a presentation, labelled `[3] Title`;
+- **paper**: the article layout described above.
+
+Editions with the same `group` are versions of one document. Each page gets a switch in the top
+bar to its match in the others (from `<!-- match: … -->` lines, read both ways; otherwise the
+other edition's title page). Editions in no group stand alone. When no edition sits at the site
+root, the site gets a home page listing every edition.
+
+## Features
+
+Set for the whole project under `features:`, and changed per edition under `editions[].features:`.
+
+| Feature | Default | |
+|---------|---------|---|
+| `toc` | on | contents sidebar |
+| `comments` | on | highlights and comments, with export and import |
+| `notes` | on | the notes panel |
+| `note_files` | on | the notes' file menu: open or start other note files (served) |
+| `settings` | on | the ⚙ panel: fonts, sizes, spacing, panel widths |
+| `text_size` | on | A− / A+ buttons |
+| `shortcuts` | on | keyboard shortcuts and their `?` list |
+| `print` | off | a Print button (print, or save as PDF) |
+| `home_button` | off | ⌂: the site's home page, or the edition's title page |
+| `figure_zoom` | off | click a figure to enlarge it |
+| `password` | off | `deckbook serve` asks for a login for this edition |
+
+## Config reference
+
+```yaml
+title: Surface fuels from public remote sensing   # required
+description: One paragraph for the home page.
+storage_key: fuels         # browser storage prefix (default: slug of the title)
+content: content           # content folder          (paths are relative to this file)
+site: site                 # output folder, emptied on each build
+assets: [figures]          # content folders copied to the site root
+css: [theme.css]           # your own stylesheets, added to every page
+boxes: {tip: Tip}          # extra box names and their default titles
+home: {title: …, intro: …, footer: …}    # the generated home page
+features: {home_button: true, figure_zoom: true}
+editions:
+  - id: presentation       # required: lower-case letters, digits, _ and -
+    title: …               # default: index.md's title, else the project's
+    label: Presentation    # in the switch and on the home page (default: the id)
+    description: …         # one line for the home page
+    source: presentation   # folder under content/ (default: the id; `.` for content/ itself)
+    path: ''               # folder in the site ('' = root; default: '' alone, else the id)
+    layout: slides         # book | slides | paper
+    group: talk            # editions in one group get the switch
+    features: {notes: false}
+    toc_groups: [Sections, Additional material]   # sidebar headings (default per layout)
+    toc_depth: 3           # 2: list ## under the current page; 3: also ###
+    kicker: '[{label}] {title}'      # top-bar label ({label}, {title}, {nav})
+    appendix_kicker: '[{label}] {title}'
+    appendix_prefix: ''    # before appendix numbers in titles ('App. ' for books)
+    intro: …               # markdown for a generated title page (no index.md)
+    notebooks: notebooks   # companion notebooks, named on the page whose stem they start with
+    pdf: pdf/paper.pdf     # offer a PDF made elsewhere ("Download PDF")
+    pdf_name: paper.pdf    # its download name
+  - id: paper
+    layout: paper
+    group: talk
+serve:
+  host: 127.0.0.1
+  port: 8000               # tries the next port up if it is taken
+  port_tries: 5
+  comments: comments       # comments/<edition>/<page>.json
+  notes: notes             # notes/notes.md and any other note files
+  notes_file: notes.md
+  settings: settings.json
+  auth_file: auth.yaml     # passwords (keep it out of git)
+```
+
+Unknown keys and bad values are errors that name the key, for example
+`deckbook.yaml: editions[paper].layout: expected one of book, slides, paper, got 'deck'`.
+
+## Serving and passwords
+
+`deckbook serve` builds, serves, rebuilds before a page whenever the content or config changed
+(a failed build shows its error in the browser), and saves comments, notes and settings to files.
+
+To let others read and comment, mark editions `password: true` and set two passwords, in
+`auth.yaml` or the environment (`DECKBOOK_VIEW_PASSWORD`, `DECKBOOK_COMMENT_PASSWORD`,
+`DECKBOOK_SESSION_SECRET`; `DECKBOOK_AUTH_FILE` points at another file):
+
+```yaml
+view_password: …        # read only
+comment_password: …     # with a name: read and comment, signed with that name
+session_secret: …       # any long random string (keeps sessions across restarts)
+```
+
+Protected editions and the assets need a login; unprotected editions stay open, read-only.
+Commenters edit and delete only their own comments, and notes and settings stay in each browser.
+Wrong passwords are rate-limited. `--comments-s3 s3://bucket/prefix` keeps comments in S3 for
+hosts without a lasting disk.
+
+API: `GET|POST /api/comments/<page>`, `PATCH|DELETE /api/comments/<page>/<id>` (`<page>` is
+`01_intro`, or `paper/01_intro` below the root), `GET|PUT /api/notes[?file=x.md]` (revision check,
+409 on conflict), `GET /api/notes/files`, `GET|PUT /api/settings`, `GET /api/session`.
+
+## CLI
+
+```text
+deckbook init [FOLDER] [--title TITLE] [--kind book|talk]
+deckbook build [-c CONFIG] [-o OUT]
+deckbook serve [-c CONFIG] [--host H] [--port P] [--tries N] [--no-rebuild] [--comments-s3 URL]
+deckbook --version
+```
+
+`-c` takes the config file or its folder (default: `./deckbook.yaml`). `python -m deckbook` is the
+same. Errors print one line and exit with status 1.
+
+## Development
+
+```bash
+pixi run test     # the tests
+pixi run docs     # build docs/ into docs/site
+pixi run serve    # serve the docs, rebuilding as you edit
+```
+
+## How this was made
+
+deckbook was built with Claude (Claude Code). It is adapted from features first developed in
+earlier Claude sessions on the author's own book and presentation projects, then pulled together
+into one configurable builder.
+
+## License
+
+BSD 3-Clause; see [LICENSE](LICENSE). Bundled: KaTeX (MIT) and marked (MIT), with their licenses
+in `src/deckbook/web/static/vendor/`.
