@@ -6,6 +6,8 @@ The ``deckbook`` command::
     deckbook init [FOLDER] [--title T] [--kind book|talk]   start a project
     deckbook build [-c deckbook.yaml] [-o site] [--force-pdf] [--require-pdf]   build the site
     deckbook pdf [EDITION ...] [-c deckbook.yaml] [--force] [--require-pdf]      typeset PDFs
+    deckbook ingest SOURCE --name NAME [-c deckbook.yaml] [--layout paper] [--force]
+                                                              a paper as a new edition
     deckbook serve [-c deckbook.yaml] [--port 8000] [...]     build, serve and keep rebuilding
 
 License: BSD 3-Clause
@@ -22,6 +24,7 @@ from deckbook import __version__
 from deckbook.auth import Auth, load_auth
 from deckbook.build import BuildError, build_project
 from deckbook.config import CONFIG_NAME, ConfigError, Project, load_project
+from deckbook.ingest import IngestError, ingest
 from deckbook.pdf import PdfError, ensure_pdf
 from deckbook.scaffold import KINDS, init_project
 from deckbook.snippets import SnippetError
@@ -31,7 +34,7 @@ from deckbook.store import make_store
 #
 # CONSTANTS
 #
-USER_ERRORS: tuple[type[Exception], ...] = (ConfigError, BuildError, SnippetError,
+USER_ERRORS: tuple[type[Exception], ...] = (ConfigError, BuildError, SnippetError, IngestError,
                                             FileNotFoundError, ValueError, OSError)
 
 
@@ -71,6 +74,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     pdf_cmd.add_argument('--force', action='store_true',
                          help='typeset even if the inputs did not change')
     _add_require(pdf_cmd)
+    ingest_cmd = commands.add_parser(
+        'ingest', help='add a paper (arXiv id or URL, LaTeX archive or folder, PDF) as an '
+                       'edition, for personal reading')
+    ingest_cmd.add_argument('source', help='arXiv id or URL, .zip/.tar.gz/folder of LaTeX, or .pdf')
+    ingest_cmd.add_argument('--name', required=True, help='the new edition id and folder name')
+    ingest_cmd.add_argument('--layout', default='paper', choices=('paper', 'book', 'slides'),
+                        help='the edition layout (default: paper)')
+    ingest_cmd.add_argument('--force', action='store_true',
+                        help='replace the edition folders if they exist')
+    _add_config(ingest_cmd)
     serve = commands.add_parser('serve', help='build and serve the site, rebuilding on changes')
     _add_config(serve)
     serve.add_argument('--host', default=None, help='interface to bind (default: 127.0.0.1)')
@@ -87,6 +100,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             return _init(args.folder, args.title, args.kind)
         if args.command == 'build':
             return _build(args.config, args.out, args.force_pdf, args.require_pdf)
+        if args.command == 'ingest':
+            report = ingest(args.source, args.name, args.config, args.layout, args.force)
+            print(report.text())
+            return 0
         if args.command == 'pdf':
             return _pdf(args.config, args.editions, args.force, args.require_pdf)
         return _serve(args)
