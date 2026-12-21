@@ -28,8 +28,7 @@ editions:
   - id: paper
     layout: paper
     group: talk
-    pdf: pdf/paper.pdf
-    pdf_name: surface-fuels-paper.pdf
+    pdf: {engine: typst, name: surface-fuels-paper.pdf}   # or auto, or a PDF's path
     features:
       print: true
 serve:
@@ -66,4 +65,5 @@ Every message names the key, for example
 | `appendix_prefix` | `App. ` (book), none | before appendix numbers in titles and the pager |
 | `intro` | | markdown for a generated title page (no `index.md`) |
 | `notebooks` | | folder of companion notebooks, named on the page whose file stem they start with |
-| `pdf`, `pdf_name` | | a PDF to offer for download |
+| `pdf` | | `auto`, `{engine: typst, layout: x.typ, name: y.pdf}` (typeset, see [PDF](08_pdf.html)), or the path of an existing PDF |
+| `pdf_name` | the file's name | download name of an existing PDF |
