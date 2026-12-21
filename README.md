@@ -104,20 +104,22 @@ place.
 ## Shared snippets
 
 Write something once in `content/shared/` and insert it in any edition with a line holding only
-the marker:
+an include directive:
 
 ```markdown
 Plot-level models use these inputs:
 
-<<INSERT shared/input_groups.md>>
+[[include: shared/input_groups.md]]
 ```
 
 - The path is relative to `content/` and must stay inside it.
-- The marker's indentation is kept, so a snippet can sit inside a list item.
+- `[[include:shared/x.md]]` (no space) and `[[insert: shared/x.md]]` work too.
+- The directive must stand alone on its line. Its indentation is kept on every included line, so
+  a snippet can sit inside a list item.
 - Snippets may insert snippets. A cycle is an error that shows the chain
   (`paper/04.md -> shared/a.md -> shared/b.md -> shared/a.md`).
 - A missing file is an error naming the page and line (`paper/04.md:12: snippet not found: …`).
-- Markers inside fenced code blocks are left alone.
+- Directives inside fenced code blocks or inline code are left alone.
 
 ## Editions
 
