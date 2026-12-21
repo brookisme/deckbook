@@ -3,12 +3,12 @@
 
 ## Inserting a file
 
-A line holding only an insert marker is replaced by the file it names:
+A line holding only an include directive is replaced by the file it names:
 
 ```markdown
 Plot-level models use these inputs:
 
-<<INSERT shared/input_groups.md>>
+[[include: shared/input_groups.md]]
 
 The first group is the strongest predictor.
 ```
@@ -19,13 +19,16 @@ so a table or a definition is written once and never drifts apart.
 
 ## Rules
 
-- The marker must be alone on its line. Its indentation is kept on every inserted line, so a
+- The space after the colon is optional, and `insert` works as well as `include`:
+  `[[include:shared/x.md]]` and `[[insert: shared/x.md]]` are the same directive.
+- The directive must be alone on its line. Its indentation is kept on every included line, so a
   snippet can go inside a list item.
 - Snippets can insert other snippets. A snippet that ends up inserting itself is an error that
   shows the chain: `paper/04.md -> shared/a.md -> shared/b.md -> shared/a.md`.
 - A missing file is an error naming the page and line: `paper/04.md:12: snippet not found:
   shared/input_groups.md`.
-- Markers inside fenced code blocks are left as written (this page relies on that).
+- Directives inside fenced code blocks or inline code are left as written (this page relies on
+  that).
 - Snippets are inserted before anything else, so they can hold any markdown: boxes, columns,
   maths, `{#fig:…}` labels.
 
@@ -34,4 +37,4 @@ so a table or a definition is written once and never drifts apart.
 The example book and the example presentation both show this table, inserted from
 `docs/content/shared/plots.md`:
 
-<<INSERT shared/plots.md>>
+[[include: shared/plots.md]]
