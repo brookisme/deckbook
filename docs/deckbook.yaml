@@ -7,12 +7,14 @@ features:
   print: true
   home_button: true
 # The project switcher at the top of every page: the docs, the book, and the presentation
-# (a group: the talk keeps its own Presentation | Paper toggle).
+# (a group: the talk keeps its own Presentation | Paper toggle), and the PDF edition.
 switcher:
   - edition: docs
     label: Docs
   - example-book
   - {group: talk, label: Example presentation}
+  - edition: example-pdf
+    label: Example PDF
 editions:
   - id: docs
     title: deckbook documentation
@@ -44,3 +46,8 @@ editions:
     pdf: {engine: typst, name: clover-or-rye.pdf}
     features:
       notes: false
+  - id: example-pdf
+    label: Example PDF
+    description: The example paper's PDF, annotated in the browser (a pdf edition).
+    layout: pdf
+    source: example-pdf/clover-or-rye.pdf
