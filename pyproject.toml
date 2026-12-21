@@ -1,7 +1,7 @@
 [project]
 authors = [{name = "brookie", email = "bguzder-williams@berkeley.edu"}]
 name = "deckbook"
-version = "0.1.0"
+version = "0.2.0"
 description = "Build books, presentations and papers from one folder of markdown."
 readme = "README.md"
 license = "BSD-3-Clause"
