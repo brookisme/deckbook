@@ -24,7 +24,7 @@ License: BSD 3-Clause
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Mapping, Optional
+from typing import Any, Mapping, Optional, Sequence
 
 import yaml
 
@@ -80,13 +80,14 @@ NOTES_FILE_RE: re.Pattern[str] = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.
 RESERVED_PATHS: frozenset[str] = frozenset({'static', 'api', 'login', 'logout', 'healthz'})
 TOP_KEYS: frozenset[str] = frozenset({
     'title', 'description', 'author', 'storage_key', 'content', 'site', 'assets', 'css',
-    'boxes', 'home', 'features', 'editions', 'serve'})
+    'boxes', 'home', 'features', 'editions', 'serve', 'switcher'})
 EDITION_KEYS: frozenset[str] = frozenset({
     'id', 'title', 'label', 'description', 'source', 'path', 'layout', 'group', 'features',
     'toc_groups', 'toc_depth', 'kicker', 'appendix_kicker', 'appendix_prefix', 'intro',
     'notebooks', 'pdf', 'pdf_name'})
 HOME_KEYS: frozenset[str] = frozenset({'title', 'intro', 'footer'})
 PDF_KEYS: frozenset[str] = frozenset({'engine', 'layout', 'name'})
+SWITCHER_KEYS: frozenset[str] = frozenset({'edition', 'group', 'label'})
 PDF_ENGINES: tuple[str, ...] = ('typst',)
 SERVE_KEYS: frozenset[str] = frozenset({
     'host', 'port', 'port_tries', 'comments', 'notes', 'notes_file', 'settings', 'auth_file'})
@@ -97,6 +98,20 @@ SERVE_KEYS: frozenset[str] = frozenset({
 #
 class ConfigError(ValueError):
     """A config that cannot be used; the message names the file and the key."""
+
+
+@dataclass(frozen=True)
+class SwitcherEntry:
+    """One entry of the project switcher (``switcher:``).
+
+    Attributes:
+        label: What it reads.
+        editions: The edition ids it stands for, in config order (one, or a whole group).
+        group: The group's name, for a group entry.
+    """
+    label: str
+    editions: tuple[str, ...]
+    group: str = ''
 
 
 @dataclass(frozen=True)
@@ -226,6 +241,8 @@ class Project:
         home_footer: Markdown at the foot of the home page.
         editions: The editions, in order.
         serve: Settings for ``deckbook serve``.
+        switcher: The project switcher's entries, shown in the top bar of every edition they
+            name (empty: no switcher).
     """
     root: Path
     title: str
@@ -242,6 +259,7 @@ class Project:
     home_footer: str = ''
     editions: tuple[Edition, ...] = ()
     serve: ServeSettings = field(default_factory=ServeSettings)
+    switcher: tuple[SwitcherEntry, ...] = ()
 
     @property
     def has_home(self) -> bool:
@@ -341,7 +359,8 @@ def parse_project(data: Any, root: Path, where: str = CONFIG_NAME) -> Project:
         boxes=boxes, home_title=_text(home, 'title', f'{where}: home') or title,
         home_intro=_text(home, 'intro', f'{where}: home'),
         home_footer=_text(home, 'footer', f'{where}: home'),
-        editions=editions, serve=_serve(top.get('serve', {}), root, where))
+        editions=editions, serve=_serve(top.get('serve', {}), root, where),
+        switcher=_switcher(top.get('switcher'), editions, f'{where}: switcher'))
 
 
 def slugify(text: str) -> str:
@@ -449,6 +468,59 @@ def _check_editions(editions: tuple[Edition, ...], assets: tuple[str, ...], wher
         if edition.path in RESERVED_PATHS or edition.path in assets:
             raise ConfigError(f'{where}: editions[{edition.id}].path: {edition.path!r} is '
                               'reserved (static files, the API, logins or an assets folder)')
+
+
+def _switcher(value: Any, editions: Sequence[Edition], where: str) -> tuple[SwitcherEntry, ...]:
+    """``switcher:``: ``auto`` (every edition, a group once) or a list of entries.
+
+    An entry is an edition id or a group name (an edition id wins), or a mapping
+    ``{edition: id, label: ...}`` / ``{group: name, label: ...}``.
+    """
+    if value is None or value is False:
+        return ()
+    groups: dict[str, list[Edition]] = {}
+    for edition in editions:
+        if edition.group:
+            groups.setdefault(edition.group, []).append(edition)
+    by_id = {e.id: e for e in editions}
+    if value == 'auto':
+        items: list[Any] = []
+        for edition in editions:
+            if not edition.group:
+                items.append({'edition': edition.id})
+            elif groups[edition.group][0] is edition:
+                items.append({'group': edition.group})
+    else:
+        items = _list(value, where)
+    entries: list[SwitcherEntry] = []
+    seen: dict[str, str] = {}
+    for i, item in enumerate(items):
+        here = f'{where}[{i}]'
+        if isinstance(item, str):
+            item = {'edition': item} if item in by_id else {'group': item}
+        item = _mapping(item, here, SWITCHER_KEYS)
+        if ('edition' in item) == ('group' in item):
+            raise ConfigError(f'{here}: give either edition or group')
+        label = _text(item, 'label', here)
+        if 'edition' in item:
+            edition_id = _as_text(item['edition'], f'{here}.edition')
+            if edition_id not in by_id:
+                raise ConfigError(f'{here}: no edition or group called {edition_id!r}')
+            members = [by_id[edition_id]]
+            entry = SwitcherEntry(label or by_id[edition_id].label, (edition_id,))
+        else:
+            group = _as_text(item['group'], f'{here}.group')
+            if group not in groups:
+                raise ConfigError(f'{here}: no edition or group called {group!r}')
+            members = groups[group]
+            entry = SwitcherEntry(label or members[0].label, tuple(e.id for e in members), group)
+        for member in members:
+            if member.id in seen:
+                raise ConfigError(f'{here}: edition {member.id!r} is already in the switcher '
+                                  f'({seen[member.id]})')
+            seen[member.id] = entry.label
+        entries.append(entry)
+    return tuple(entries)
 
 
 def _serve(value: Any, root: Path, where: str) -> ServeSettings:
