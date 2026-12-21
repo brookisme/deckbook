@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{page_title}}</title>
+<link rel="stylesheet" href="{{root}}static/vendor/katex/katex.min.css">
+{{stylesheets}}
+<script>/* display settings before the first paint (see SETTINGS in deckbook.js) */
+  try {
+    const css = JSON.parse(localStorage.getItem('{{store}}-settings-css') || '{}');
+    for (const [name, value] of Object.entries(css)) {
+      if (name.startsWith('--')) document.documentElement.style.setProperty(name, String(value));
+    }
+  } catch (err) { /* storage unavailable: default settings */ }
+</script>
+</head>
+<body class="{{body_classes}}" data-page="{{page_id}}" data-file="{{file}}"
+      data-root="{{root}}" data-store="{{store}}" data-edition="{{edition}}" data-zoom="{{zoom}}">
+<div class="layout">
+<!--if:toc-->
+  <aside class="sidebar" id="sidebar">
+    <button id="close-sidebar" class="panel-close no-annotate" type="button"
+            title="Hide the contents" aria-label="Hide the contents">«</button>
+{{sidebar}}
+  </aside>
+<!--endif:toc-->
+  <main class="main">
+    <header class="topbar no-annotate">
+<!--if:toc-->
+      <button id="toggle-sidebar" class="btn" type="button" aria-controls="sidebar"
+              title="Show or hide the contents">☰ Contents</button>
+<!--endif:toc-->
+<!--if:home_button-->
+      <a class="btn icon home-button" href="{{home_href}}" title="{{home_title}}"
+         aria-label="{{home_title}}"><svg viewBox="0 0 16 16" width="14" height="14"
+         aria-hidden="true"><path d="M2 7.5 8 2l6 5.5M3.8 6.2V14h3.2V10h2v4h3.2V6.2"
+         fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"
+         stroke-linecap="round"/></svg></a>
+<!--endif:home_button-->
+      {{edition_switch}}
+      <span class="kicker">{{kicker}}</span>
+      <span class="spacer"></span>
+      {{pdf_button}}
+<!--if:print-->
+      <button id="print-page" class="btn" type="button" onclick="window.print()"
+              title="Print this page, or save it as a PDF (in the print dialog)">Print</button>
+<!--endif:print-->
+<!--if:comments-->
+      <span id="storage-status" class="storage-status"></span>
+<!--endif:comments-->
+<!--if:text_size-->
+      <span class="text-size" role="group" aria-label="Text size">
+        <button class="btn" type="button" data-text-size="book:-1"
+                title="Smaller text (⌃⇧−)" aria-label="Smaller text">A−</button>
+        <button class="btn text-size-value" type="button" data-text-size="book:0"
+                title="Text size; click to reset (⌃⇧0)" data-scale-of="book">100%</button>
+        <button class="btn" type="button" data-text-size="book:1"
+                title="Larger text (⌃⇧+)" aria-label="Larger text">A+</button>
+      </span>
+<!--endif:text_size-->
+<!--if:comments-->
+      <button id="toggle-panel" class="btn" type="button" aria-controls="comments-panel"
+              title="Show or hide the comments panel (⌃⇧C)">
+        Comments <span id="comment-count" class="count"></span>
+      </button>
+<!--endif:comments-->
+<!--if:notes-->
+      <button id="toggle-notes" class="btn" type="button" aria-controls="notes-panel"
+              title="Show or hide your notes (⌃⇧N)">Notes</button>
+<!--endif:notes-->
+<!--if:settings-->
+      <button id="show-settings" class="btn shortcut-btn" type="button" aria-controls="settings"
+              aria-expanded="false" title="Settings: fonts, sizes, panel widths"
+              aria-label="Settings">⚙</button>
+<!--endif:settings-->
+<!--if:shortcuts-->
+      <button id="show-shortcuts" class="btn shortcut-btn" type="button"
+              aria-controls="shortcuts" title="Keyboard shortcuts (?)">?</button>
+<!--endif:shortcuts-->
+      <a id="logout" class="btn auth-only" href="{{root}}logout" title="Log out">Log out</a>
+    </header>
+    {{companion}}
+    <article class="chapter" id="chapter">
+{{body}}
+    </article>
+    {{pager}}
+  </main>
+<!--if:comments-->
+  <div id="panel-resizer" class="panel-resizer no-annotate" role="separator"
+       aria-orientation="vertical" aria-controls="comments-panel" tabindex="0"
+       aria-label="Resize the comments panel"
+       title="Drag to resize the comments panel (double-click to reset)"></div>
+  <aside class="comments-panel no-annotate" id="comments-panel">
+    <div class="panel-head">
+      <h2>Comments</h2>
+      <div class="panel-tools">
+        <button id="export-comments" class="btn small" type="button"
+                title="Download this page's comments as JSON">Export</button>
+        <button id="import-comments" class="btn small" type="button"
+                title="Load comments from a JSON file">Import</button>
+        <input id="import-file" type="file" accept="application/json,.json" hidden>
+        <button id="close-panel" class="panel-close" type="button"
+                title="Hide the comments" aria-label="Hide the comments">»</button>
+      </div>
+    </div>
+    <p class="panel-hint">Select text in the page, then press <b>+ Comment</b> or
+      <b>Highlight</b>. Comments take markdown and LaTeX (<code>$x^2$</code>,
+      <code>$$\int f$$</code>). <kbd>⌘/Ctrl+Enter</kbd> saves. Click a card to jump to its
+      text.</p>
+    <div id="comment-list"></div>
+  </aside>
+<!--endif:comments-->
+<!--if:notes-->
+  <div id="notes-resizer" class="panel-resizer notes-resizer no-annotate" role="separator"
+       aria-orientation="vertical" aria-controls="notes-panel" tabindex="0"
+       aria-label="Resize the notes panel"
+       title="Drag to resize the notes panel (double-click to reset to half the window)"></div>
+  <aside class="notes-panel no-annotate" id="notes-panel" aria-label="Notes">
+    <div class="panel-head">
+      <h2>Notes</h2>
+      <div class="panel-tools">
+        <span class="mode-toggle" role="group" aria-label="Notes view">
+          <button id="notes-edit" class="btn small" type="button" aria-pressed="true"
+                  title="Edit the note (⌃⇧E switches)">Edit</button>
+          <button id="notes-render" class="btn small" type="button" aria-pressed="false"
+                  title="Show the note rendered (⌃⇧E switches; ⌘/Ctrl+Enter saves and shows it)"
+                  >Rendered</button>
+        </span>
+        <button id="export-notes" class="btn small" type="button"
+                title="Download the note as a markdown file">Export</button>
+        <button id="import-notes" class="btn small" type="button"
+                title="Replace the note with a markdown file">Import</button>
+        <button id="print-notes" class="btn small" type="button"
+                title="Print the rendered note, or save it as a PDF (in the print dialog)"
+                >Print</button>
+        <input id="import-notes-file" type="file" accept=".md,.markdown,.txt,text/markdown,text/plain"
+               hidden>
+        <button id="close-notes" class="panel-close" type="button"
+                title="Hide the notes" aria-label="Hide the notes">»</button>
+      </div>
+    </div>
+    <div class="notes-statusbar"><span id="notes-status" class="notes-status"></span>
+<!--if:text_size-->
+      <span class="text-size small" role="group" aria-label="Note text size">
+        <button class="btn small" type="button" data-text-size="notes:-1"
+                title="Smaller note text (⌃⇧− with the notes focused)"
+                aria-label="Smaller note text">A−</button>
+        <button class="btn small text-size-value" type="button" data-text-size="notes:0"
+                title="Note text size; click to reset (⌃⇧0 with the notes focused)"
+                data-scale-of="notes">100%</button>
+        <button class="btn small" type="button" data-text-size="notes:1"
+                title="Larger note text (⌃⇧+ with the notes focused)"
+                aria-label="Larger note text">A+</button>
+      </span>
+<!--endif:text_size-->
+<!--if:note_files-->
+      <button id="notes-file" class="notes-file" type="button" aria-haspopup="true"
+              aria-expanded="false" aria-controls="notes-files"
+              title="The file this note is saved in. Click to open another or start a new one."
+              ><span class="label"></span> ▾</button>
+      <div id="notes-files" class="notes-files" role="menu" aria-label="Note files" hidden>
+        <div class="notes-files-head">Note files on the server</div>
+        <div class="notes-files-list"></div>
+        <form id="notes-files-new" class="notes-files-new">
+          <input type="text" name="name" placeholder="new file, e.g. notes.v2.md"
+                 aria-label="New note file name" autocomplete="off" spellcheck="false">
+          <button class="btn small" type="submit">Create</button>
+        </form>
+        <div class="notes-files-error" role="alert"></div>
+      </div>
+<!--endif:note_files-->
+    </div>
+    <div id="notes-conflict" class="notes-conflict" role="alert" hidden>
+      The note was changed somewhere else (another tab, or the file on disk).
+      <span class="notes-conflict-actions">
+        <button id="notes-load-theirs" class="btn small" type="button"
+                title="Replace what is here with the saved note">Load theirs</button>
+        <button id="notes-keep-mine" class="btn small" type="button"
+                title="Save what is here over the other version">Keep mine</button>
+      </span>
+    </div>
+    <div class="notes-body">
+      <textarea id="notes-editor" class="notes-editor" spellcheck="true"
+                aria-label="Note (markdown and LaTeX)"
+                placeholder="One long note for the whole site. Markdown + LaTeX ($x^2$, $$\int f$$).&#10;&#10;# 3  or  ## 3.4 Any title  → heading that links to that chapter / section&#10;[my words](#5.4), [](#5.4), [](#eq2.3)  → inline links into the text&#10;&#10;Select text: → Note copies it here, Link → Note links to its section."></textarea>
+      <div id="notes-view" class="notes-rendered" tabindex="0" hidden></div>
+    </div>
+  </aside>
+<!--endif:notes-->
+</div>
+<div id="backdrop" class="backdrop no-annotate" aria-hidden="true"></div>
+<div id="selection-tools" class="selection-tools no-annotate" hidden>
+<!--if:comments-->
+  <button id="add-comment" class="tool comment" type="button"
+          title="Highlight this text and attach a comment">+ Comment</button>
+  <button id="add-highlight" class="tool highlight" type="button"
+          title="Highlight this text without a comment">Highlight</button>
+<!--endif:comments-->
+<!--if:notes-->
+  <button id="add-to-note" class="tool note" type="button"
+          title="Put this text into your notes (math comes in as LaTeX)">→ Note</button>
+  <button id="add-link-to-note" class="tool link" type="button"
+          title="Put a link to the section(s) holding this text into your notes">Link → Note</button>
+<!--endif:notes-->
+</div>
+<!--if:shortcuts-->
+<div id="shortcuts" class="shortcuts no-annotate" role="dialog" aria-modal="false"
+     aria-label="Keyboard shortcuts" hidden>
+  <div class="shortcuts-card">
+    <h2>Keyboard shortcuts</h2>
+    <table>
+<!--if:notes-->
+      <tr><td><kbd>⌃ Ctrl</kbd> <kbd>⇧ Shift</kbd> <kbd>N</kbd></td><td>show / hide notes</td></tr>
+      <tr><td><kbd>⌃ Ctrl</kbd> <kbd>⇧ Shift</kbd> <kbd>E</kbd></td>
+        <td>notes: switch Edit ⇄ Rendered (opens the notes if closed)</td></tr>
+<!--endif:notes-->
+<!--if:comments-->
+      <tr><td><kbd>⌃ Ctrl</kbd> <kbd>⇧ Shift</kbd> <kbd>C</kbd></td>
+        <td>show / hide comments</td></tr>
+<!--endif:comments-->
+<!--if:text_size-->
+      <tr><td><kbd>⌃ Ctrl</kbd> <kbd>⇧ Shift</kbd> <kbd>+</kbd> / <kbd>−</kbd> / <kbd>0</kbd></td>
+        <td>text larger / smaller / reset: the notes' when they have focus, else the page's
+          (and comments')</td></tr>
+<!--endif:text_size-->
+      <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>previous / next section</td></tr>
+      <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>previous / next chapter</td></tr>
+<!--if:notes-->
+      <tr><td><kbd>⇧ Shift</kbd> + arrow</td>
+        <td>the same, and scroll your notes to the matching heading</td></tr>
+<!--endif:notes-->
+      <tr><td><kbd>?</kbd></td><td>show / hide this list</td></tr>
+    </table>
+    <p>The arrows move the page only when it has focus. In the notes or comments panel
+      they work as usual. Click the text to give the page focus again.</p>
+  </div>
+</div>
+<!--endif:shortcuts-->
+<!--if:settings-->
+<div id="settings" class="settings-panel no-annotate" role="dialog" aria-modal="false"
+     aria-labelledby="settings-title" hidden>
+  <div class="settings-head">
+    <h2 id="settings-title">Settings</h2>
+    <button id="close-settings" class="panel-close" type="button" title="Close (Esc)"
+            aria-label="Close settings">×</button>
+  </div>
+  <div id="settings-fields" class="settings-fields"></div>
+  <div class="settings-foot">
+    <span id="settings-storage" class="settings-storage"></span>
+    <button id="settings-reset-all" class="btn small" type="button">Reset all</button>
+  </div>
+</div>
+<!--endif:settings-->
+<script src="sections.js"></script>
+<script src="{{root}}static/vendor/katex/katex.min.js"></script>
+<script src="{{root}}static/vendor/marked/marked.umd.js"></script>
+<script src="{{root}}static/js/deckbook.js"></script>
+<script src="{{root}}static/js/annotate.js"></script>
+<!--if:notes-->
+<script src="{{root}}static/js/notes.js"></script>
+<!--endif:notes-->
+<script src="{{root}}static/js/keys.js"></script>
+<!--if:settings-->
+<script src="{{root}}static/js/settings.js"></script>
+<!--endif:settings-->
+<script src="{{root}}static/js/figures.js"></script>
+</body>
+</html>
