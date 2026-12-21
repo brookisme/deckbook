@@ -123,7 +123,8 @@ def release(request: str = 'patch', dry_run: bool = False, run_tests: bool = Tru
     version = next_version(current, request)
     tag = f'v{version}'
     _check_repository(tag)
-    print(f'releasing deckbook {current} -> {version}' + (' (dry run)' if dry_run else ''))
+    print(f'releasing deckbook {current} -> {version}' + (' (dry run)' if dry_run else ''),
+          flush=True)
     if run_tests:
         _run([sys.executable, '-m', 'pytest', '-q'], 'tests')
     if dry_run:
