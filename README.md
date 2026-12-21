@@ -210,7 +210,7 @@ editions:
     pdf: auto              # typeset with pandoc + Typst (see PDF), or
                            # {engine: typst, layout: my.typ, name: talk.pdf}, or
                            # the path of a PDF made elsewhere
-    pdf_name: paper.pdf    # download name of a PDF made elsewhere
+    pdf_name: paper.pdf    # download name of the PDF (default: its file name)
   - id: paper
     layout: paper
     group: talk
