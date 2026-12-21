@@ -1,0 +1,24 @@
+/*
+ * Password-protected sites: what logged-in readers see (deckbook serve with passwords). The
+ * server marks <html> with data-auth="on", data-role ("viewer" or "commenter") and data-user.
+ * Without logins (local serve, a static host, or the site opened as files) none of this applies.
+ * License: BSD 3-Clause
+ */
+
+/* the log-out link appears only when logins are on */
+.auth-only { display: none; }
+html[data-auth="on"] .auth-only { display: inline-block; text-decoration: none; }
+
+/* viewers: no comments at all, and the text takes the comment panel's width */
+html[data-role="viewer"] #toggle-panel,
+html[data-role="viewer"] #comments-panel,
+html[data-role="viewer"] #add-comment,
+html[data-role="viewer"] #add-highlight,
+html[data-role="viewer"] #panel-resizer,
+html[data-role="viewer"] #storage-status,
+html[data-role="viewer"] #backdrop { display: none !important; }
+html[data-role="viewer"] .layout { --panel-col: 0px; }
+html[data-role="viewer"] mark.annot { background: none; }
+
+/* commenters: the author on each card */
+.card .author { font-weight: 600; color: var(--ink); }
