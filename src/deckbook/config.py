@@ -159,7 +159,8 @@ class Edition:
             whose stem they start with; ``None``: no links.
         pdf: An existing PDF (relative to the project) offered by a "Download PDF" button;
             ``None``: none.
-        pdf_name: File name that PDF downloads as.
+        pdf_name: File name the PDF downloads as (default: its file name, or a typeset PDF's
+            ``name``).
         pdf_build: How to typeset the edition as a PDF (``pdf: auto`` or a mapping); ``None``:
             not typeset.
     """
