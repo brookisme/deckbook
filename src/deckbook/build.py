@@ -1,0 +1,533 @@
+"""
+Build
+
+Build a project's site: every edition into its folder, the site's home page when no edition is
+at the root, the reader's static files, and the project's assets.
+
+The site, for a book at the root and a presentation/paper pair below it::
+
+    site/
+      index.html, 01_intro.html, …, sections.js     (an edition at the root)
+      slides/index.html, slides/01_intro.html, …     (an edition with path: slides)
+      paper/…, paper/paper.pdf
+      figures/…                                       (assets, copied from content/)
+      static/{css,js,vendor}/…, static/project/…     (the reader, and the project's css)
+
+Nothing is written until every edition has rendered and passed the checks
+(:mod:`deckbook.checks`), so a broken link or a missing figure leaves the last good site in place.
+
+License: BSD 3-Clause
+"""
+#
+# IMPORTS
+#
+import html
+import json
+import re
+import shutil
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Optional, Sequence
+
+from markdown_it import MarkdownIt
+
+from deckbook import checks, render
+from deckbook.config import FEATURES, Edition, Project
+from deckbook.render import Page
+from deckbook.snippets import read_markdown
+
+
+#
+# CONSTANTS
+#
+WEB_DIR: Path = Path(__file__).parent / 'web'
+TEMPLATE_PATH: Path = WEB_DIR / 'template.html'
+STATIC_DIR: Path = WEB_DIR / 'static'
+SECTIONS_SCRIPT: str = 'sections.js'
+INDEX: str = 'index'
+PROJECT_CSS_DIR: str = 'static/project'
+LAYOUT_CSS: dict[str, tuple[str, ...]] = {
+    'book': ('deckbook.css',),
+    'slides': ('deckbook.css', 'slides.css'),
+    'paper': ('deckbook.css', 'slides.css', 'paper.css'),
+}
+FEATURE_BLOCK_RE: re.Pattern[str] = re.compile(
+    r'<!--if:(?P<name>[a-z_]+)-->\n?(?P<body>.*?)<!--endif:(?P=name)-->\n?', re.S)
+LAYOUT_LABELS: dict[str, str] = {'book': 'Book', 'slides': 'Presentation', 'paper': 'Paper'}
+
+
+#
+# PUBLIC
+#
+class BuildError(ValueError):
+    """Content that cannot be built: missing pages, broken links or figures, bad labels."""
+
+
+@dataclass
+class RenderedEdition:
+    """One edition, rendered and checked but not yet written.
+
+    Attributes:
+        edition: Its config.
+        title: Its title (config, else ``index.md``'s, else the project's).
+        pages: Its pages, rendered, in reading order.
+        index_html: Its title page's article (from ``index.md``, or generated).
+        problems: Broken links, missing images and bad labels found.
+        switch: For each page stem (and ``index``), the matching stem in every other edition of
+            its group: ``{stem: {edition id: stem}}``.
+    """
+    edition: Edition
+    title: str
+    pages: list[Page]
+    index_html: str
+    problems: list[str] = field(default_factory=list)
+    switch: dict[str, dict[str, str]] = field(default_factory=dict)
+
+
+@dataclass
+class BuildResult:
+    """What a build wrote.
+
+    Attributes:
+        site: The output folder.
+        editions: The rendered editions, in config order.
+        warnings: Things worth fixing that did not stop the build.
+    """
+    site: Path
+    editions: list[RenderedEdition]
+    warnings: list[str] = field(default_factory=list)
+
+    def summary(self) -> str:
+        """One line per edition, e.g. ``book: 16 pages -> site/``."""
+        lines = []
+        for item in self.editions:
+            where = self.site / item.edition.path if item.edition.path else self.site
+            lines.append(f'{item.edition.id} ({item.edition.layout}): {len(item.pages)} pages '
+                         f'-> {where}')
+        return '\n'.join(lines)
+
+
+def build_project(project: Project, out_dir: Optional[Path] = None) -> BuildResult:
+    """Build the whole site.
+
+    Args:
+        project: The project (:func:`deckbook.config.load_project`).
+        out_dir: Output folder (default: the project's ``site``); it is emptied first.
+
+    Returns:
+        What was built.
+
+    Raises:
+        FileNotFoundError: If an edition's folder is missing.
+        BuildError: If an edition has no pages, or the checks find problems.
+        deckbook.snippets.SnippetError: If a shared snippet cannot be inserted.
+    """
+    out = Path(out_dir or project.site)
+    rendered = [render_edition(project, e) for e in project.editions]
+    warnings = _link_editions(project, rendered)
+    problems = [p for r in rendered for p in r.problems]
+    if problems:
+        raise BuildError('broken links, labels or figures:\n  ' + '\n  '.join(problems))
+    template = TEMPLATE_PATH.read_text(encoding='utf-8')
+    css_names = [css.name for css in project.css]
+    if len(set(css_names)) != len(css_names):
+        raise BuildError(f'css: two stylesheets share a file name: {css_names}')
+    for css in project.css:
+        if not css.is_file():
+            raise FileNotFoundError(f'css: stylesheet not found: {css}')
+    _reset(out, project)
+    shutil.copytree(STATIC_DIR, out / 'static')
+    if project.css:
+        (out / PROJECT_CSS_DIR).mkdir(parents=True)
+        for css in project.css:
+            shutil.copyfile(css, out / PROJECT_CSS_DIR / css.name)
+    for asset in project.assets:
+        if (project.content / asset).is_dir():
+            shutil.copytree(project.content / asset, out / asset)
+    for item in rendered:
+        warnings += _write_edition(project, item, rendered, template, out)
+    if project.has_home:
+        (out / 'index.html').write_text(home_html(project, rendered), encoding='utf-8')
+    return BuildResult(out, rendered, warnings)
+
+
+def render_edition(project: Project, edition: Edition) -> RenderedEdition:
+    """Render and check one edition's pages and title page.
+
+    Args:
+        project: The project.
+        edition: One of its editions.
+
+    Returns:
+        The rendered edition (``problems`` lists what the checks found).
+
+    Raises:
+        FileNotFoundError: If the edition's folder is missing.
+        BuildError: If it has no pages.
+    """
+    folder = project.source_dir(edition)
+    pages = render.discover_pages(folder, project.content)
+    if not pages:
+        raise BuildError(f'{edition.id}: no pages in {folder} (name them like 01_intro.md, '
+                         'A_details.md)')
+    index_path = folder / 'index.md'
+    index_text = read_markdown(index_path, project.content) if index_path.is_file() else ''
+    title = edition.title or render.title_of(index_text) or project.title
+    md = render.make_markdown(edition.layout, project.boxes, edition.root, project.assets)
+    index_html, problems = render.render_pages(pages, index_text, md, edition.layout,
+                                               edition.id)
+    if not index_html:
+        index_html = _generated_index(edition, title, pages, md)
+    bodies = {p.filename: p.body_html for p in pages} | {'index.html': index_html}
+    others = [e.path for e in project.editions if e.path and e.path != edition.path]
+    skip = tuple(f'{name}/' for name in (*project.assets, 'static', *others))
+    found = checks.check_links(bodies, skip) + checks.check_images(bodies, project.content,
+                                                                  edition.root)
+    problems += [f'{edition.id}/{problem}' for problem in found]
+    return RenderedEdition(edition, title, pages, index_html, problems)
+
+
+def home_html(project: Project, rendered: Sequence[RenderedEdition]) -> str:
+    """The site's home page: the project's title and a card for each edition.
+
+    Args:
+        project: The project.
+        rendered: Its rendered editions.
+
+    Returns:
+        A complete HTML page.
+    """
+    md = render.make_markdown('book', project.boxes)
+    cards = []
+    for item in rendered:
+        edition = item.edition
+        line = edition.description or ''
+        cards.append(
+            f'<li><a href="{html.escape(edition.path)}/index.html">'
+            f'<p class="kind">{LAYOUT_LABELS[edition.layout]}</p>'
+            f'<b>{render.title_html(edition.label)}</b>'
+            f'<span>{render.title_html(item.title)}</span>'
+            + (f'<span>{md.renderInline(line)}</span>' if line else '') + '</a></li>')
+    intro = project.home_intro or project.description
+    footer = md.render(project.home_footer) if project.home_footer else ''
+    author = f'<p class="lede">{html.escape(project.author)}</p>' if project.author else ''
+    return (
+        '<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+        f'<title>{html.escape(project.home_title)}</title>\n'
+        '<link rel="stylesheet" href="static/vendor/katex/katex.min.css">\n'
+        '<link rel="stylesheet" href="static/css/deckbook.css">\n'
+        + ''.join(f'<link rel="stylesheet" href="{PROJECT_CSS_DIR}/{html.escape(c.name)}">\n'
+                  for c in project.css)
+        + '</head>\n<body class="home-page">\n<main class="home">\n'
+        f'<h1>{render.title_html(project.home_title)}</h1>\n{author}'
+        + (f'<div class="lede">{md.render(intro)}</div>\n' if intro else '')
+        + f'<ul class="editions">\n{chr(10).join(cards)}\n</ul>\n'
+        + (f'<footer>{footer}</footer>\n' if footer else '')
+        + '</main>\n<script src="static/vendor/katex/katex.min.js"></script>\n'
+        '<script src="static/js/deckbook.js"></script>\n</body>\n</html>\n')
+
+
+def apply_features(template: str, features: dict[str, bool]) -> str:
+    """Keep the ``<!--if:name-->…<!--endif:name-->`` blocks of features that are on, and drop
+    the others.
+
+    Args:
+        template: The page template.
+        features: Feature names and whether each is on (unknown names count as off).
+
+    Returns:
+        The template without the markers.
+    """
+    previous = None
+    while previous != template:
+        previous = template
+        template = FEATURE_BLOCK_RE.sub(
+            lambda m: m['body'] if features.get(m['name'], False) else '', template)
+    return template
+
+
+def page_name(page: Page, edition: Edition) -> str:
+    """How a page is named in titles and the pager: ``4. Title``, ``App. B. Title`` or just the
+    title for an unnumbered page.
+
+    Args:
+        page: The page.
+        edition: Its edition.
+
+    Returns:
+        Plain text.
+    """
+    nav = (edition.appendix_prefix if page.appendix else '') + page.shown_label
+    return f'{nav}. {page.title}' if page.shown_label else page.title
+
+
+def kicker(page: Page, edition: Edition) -> str:
+    """The top-bar label of a page (from the edition's ``kicker`` / ``appendix_kicker``).
+
+    Args:
+        page: The page.
+        edition: Its edition.
+
+    Returns:
+        Plain text; the title alone for an unnumbered page.
+    """
+    if not page.shown_label:
+        return page.title
+    pattern = edition.appendix_kicker if page.appendix else edition.kicker
+    nav = (edition.appendix_prefix if page.appendix else '') + page.shown_label
+    return pattern.format(label=page.shown_label, title=page.title, nav=nav)
+
+
+def switch_targets(pages: Sequence[Page], others: Sequence[Page]) -> dict[str, str]:
+    """Where the edition switch leads from each page of one edition into another.
+
+    A page leads to the first page its ``<!-- match: … -->`` line names that the other edition
+    has; failing that, to the first page of the other edition whose line names it; failing that,
+    to the other edition's title page.
+
+    Args:
+        pages: This edition's pages.
+        others: The other edition's pages.
+
+    Returns:
+        ``{stem: other stem}`` for every page, and ``index`` → ``index``.
+    """
+    known = {p.stem for p in others} | {INDEX}
+    targets = {INDEX: INDEX}
+    for page in pages:
+        mine = next((s for s in page.matches if s in known), '')
+        theirs = next((o.stem for o in others if page.stem in o.matches), '')
+        targets[page.stem] = mine or theirs or INDEX
+    return targets
+
+
+#
+# INTERNAL
+#
+def _link_editions(project: Project, rendered: list[RenderedEdition]) -> list[str]:
+    """Fill each edition's switch targets; return warnings about unknown match stems."""
+    by_id = {r.edition.id: r for r in rendered}
+    warnings: list[str] = []
+    for item in rendered:
+        group = [by_id[e.id] for e in project.group_of(item.edition)
+                 if e.id != item.edition.id and e.id in by_id]
+        if not group:
+            continue
+        known = [p.stem for other in group for p in other.pages]
+        warnings += checks.check_matches({p.stem: p.matches for p in item.pages}, known,
+                                         item.edition.id)
+        for other in group:
+            for stem, target in switch_targets(item.pages, other.pages).items():
+                item.switch.setdefault(stem, {})[other.edition.id] = target
+    return warnings
+
+
+def _reset(out: Path, project: Project) -> None:
+    """Empty the output folder, refusing to delete the project or its content."""
+    out = out.resolve()
+    if out in (project.root, project.content) or out in project.content.parents \
+            or project.content in out.parents:
+        raise BuildError(f'refusing to build into {out}: it holds the project or its content')
+    if out.exists():
+        shutil.rmtree(out)
+    out.mkdir(parents=True)
+
+
+def _write_edition(project: Project, item: RenderedEdition, rendered: Sequence[RenderedEdition],
+                   template: str, out: Path) -> list[str]:
+    """Write one edition's pages, title page and sections index; return warnings."""
+    edition = item.edition
+    folder = out / edition.path if edition.path else out
+    folder.mkdir(parents=True, exist_ok=True)
+    warnings: list[str] = []
+    pdf_button = ''
+    if edition.pdf is not None:
+        if edition.pdf.is_file():
+            shutil.copyfile(edition.pdf, folder / edition.pdf.name)
+            pdf_button = (f'<a class="btn" id="download-pdf" '
+                          f'href="{html.escape(edition.pdf.name)}" '
+                          f'download="{html.escape(edition.pdf_name)}" '
+                          'title="Download this edition as a PDF">Download PDF</a>')
+        else:
+            warnings.append(f'{edition.id}: pdf not found, no download button: {edition.pdf}')
+    page_template = _edition_template(project, edition, template, rendered, pdf_button)
+    pages = item.pages
+    for i, page in enumerate(pages):
+        prev_page = pages[i - 1] if i > 0 else None
+        next_page = pages[i + 1] if i + 1 < len(pages) else None
+        fields = {
+            '{{page_title}}': html.escape(f'{page_name(page, edition)} — {item.title}'),
+            '{{sidebar}}': _sidebar_html(item, page),
+            '{{kicker}}': html.escape(kicker(page, edition)),
+            '{{pager}}': _pager_html(edition, prev_page, next_page),
+            '{{companion}}': _notebook_html(page, edition),
+            '{{body}}': page.body_html,
+        }
+        (folder / page.filename).write_text(_fill(project, page_template, item, page.stem, fields),
+                                            encoding='utf-8')
+    fields = {
+        '{{page_title}}': html.escape(item.title),
+        '{{sidebar}}': _sidebar_html(item, None),
+        '{{kicker}}': '',
+        '{{pager}}': _pager_html(edition, None, pages[0], first=True),
+        '{{companion}}': '',
+        '{{body}}': item.index_html,
+    }
+    (folder / 'index.html').write_text(_fill(project, page_template, item, INDEX, fields),
+                                       encoding='utf-8')
+    index_json = json.dumps(render.sections_index(pages), ensure_ascii=False, indent=1)
+    index_json = index_json.replace('</', '<\\/')  # a title can never close the script tag
+    (folder / SECTIONS_SCRIPT).write_text(f'window.BOOK_SECTIONS = {index_json};\n',
+                                          encoding='utf-8')
+    return warnings
+
+
+def _edition_template(project: Project, edition: Edition, template: str,
+                      rendered: Sequence[RenderedEdition], pdf_button: str) -> str:
+    """The template with the edition's features applied and its fixed fields filled in."""
+    features = {name: edition.on(name) for name in FEATURES}
+    features['note_files'] = features['note_files'] and features['notes']
+    out = apply_features(template, features)
+    root = edition.root
+    sheets = [f'{root}static/css/{name}' for name in LAYOUT_CSS[edition.layout]]
+    sheets += [f'{root}static/css/auth.css'] + [f'{root}{PROJECT_CSS_DIR}/{c.name}'
+                                                for c in project.css]
+    classes = [f'layout-{edition.layout}', f'edition-{edition.id}']
+    home_href, home_title = ((f'{root}index.html', 'Home') if project.has_home
+                             else ('index.html', 'Back to the title page'))
+    fixed = {
+        '{{stylesheets}}': '\n'.join(f'<link rel="stylesheet" href="{html.escape(s)}">'
+                                     for s in sheets),
+        '{{body_classes}}': ' '.join(classes),
+        '{{root}}': root,
+        '{{store}}': project.storage_key,
+        '{{edition}}': edition.id,
+        '{{layout}}': edition.layout,
+        '{{zoom}}': 'on' if features['figure_zoom'] else 'off',
+        '{{home_href}}': home_href,
+        '{{home_title}}': home_title,
+        '{{pdf_button}}': pdf_button,
+    }
+    for key, value in fixed.items():
+        out = out.replace(key, value)
+    return out
+
+
+def _fill(project: Project, template: str, item: RenderedEdition, stem: str,
+          fields: dict[str, str]) -> str:
+    """Fill the per-page fields (the body last, so text in it is never taken for a field)."""
+    edition = item.edition
+    filename = f'{stem}.html'
+    values = {
+        '{{page_id}}': f'{edition.path}/{stem}' if edition.path else stem,
+        '{{file}}': filename,
+        '{{edition_switch}}': _switch_html(project, item, stem, filename),
+        **fields,
+    }
+    body = values.pop('{{body}}')
+    out = template
+    for key, value in values.items():
+        out = out.replace(key, value)
+    return out.replace('{{body}}', body)
+
+
+def _switch_html(project: Project, item: RenderedEdition, stem: str, filename: str) -> str:
+    """Links to this page and to its match in the other editions of its group (none alone)."""
+    targets = item.switch.get(stem, {})
+    if not targets:
+        return ''
+    edition = item.edition
+    links: list[str] = []
+    for other in project.group_of(edition):
+        if other.id == edition.id:
+            href, current = filename, ' class="current" aria-current="page"'
+        elif other.id in targets:
+            folder = f'{other.path}/' if other.path else ''
+            href, current = f'{edition.root}{folder}{targets[other.id]}.html', ''
+        else:
+            continue
+        links.append(f'<a href="{html.escape(href)}"{current} data-edition="{other.id}">'
+                     f'{html.escape(other.label)}</a>')
+    return f'<nav class="view-switch" aria-label="Edition">{"".join(links)}</nav>'
+
+
+def _sidebar_html(item: RenderedEdition, current: Optional[Page]) -> str:
+    edition = item.edition
+    main_group, appendix_group = edition.toc_groups
+    parts: list[str] = ['<nav class="toc no-annotate">',
+                        f'<a class="book-title" href="index.html">{render.title_html(item.title)}'
+                        '</a>',
+                        f'<div class="toc-group">{html.escape(main_group)}</div>'
+                        '<ol class="toc-list">']
+    in_appendix = False
+    for page in item.pages:
+        if page.appendix and not in_appendix:
+            in_appendix = True
+            parts += ['</ol>', f'<div class="toc-group">{html.escape(appendix_group)}</div>',
+                      '<ol class="toc-list">']
+        is_current = current is not None and page.stem == current.stem
+        cls = ' class="current"' if is_current else ''
+        parts.append(f'<li{cls}><a href="{page.filename}"><span class="toc-num">'
+                     f'{html.escape(page.shown_label)}</span> {render.title_html(page.title)}</a>')
+        headings = [h for h in page.headings if h.level <= edition.toc_depth] \
+            if is_current else []
+        if headings:
+            parts.append('<ol class="toc-sub">')
+            for h in headings:
+                cls = '' if h.level == 2 else ' class="toc-h3"'
+                parts.append(f'<li{cls}><a href="#{h.anchor}">{html.escape(h.text)}</a></li>')
+            parts.append('</ol>')
+        parts.append('</li>')
+    parts += ['</ol>', '</nav>']
+    return '\n'.join(parts)
+
+
+def _pager_html(edition: Edition, prev_page: Optional[Page], next_page: Optional[Page],
+                first: bool = False) -> str:
+    parts = ['<nav class="pager no-annotate">']
+    if prev_page:
+        parts.append(f'<a class="prev" href="{prev_page.filename}">← '
+                     f'{render.title_html(page_name(prev_page, edition))}</a>')
+    elif first:
+        parts.append('<span></span>')
+    else:
+        parts.append('<a class="prev" href="index.html">← Title</a>')
+    if next_page:
+        parts.append(f'<a class="next" href="{next_page.filename}">'
+                     f'{render.title_html(page_name(next_page, edition))} →</a>')
+    parts.append('</nav>')
+    return '\n'.join(parts)
+
+
+def _notebook_html(page: Page, edition: Edition) -> str:
+    """Names of the page's companion notebooks (``<stem>.ipynb``, ``<stem>_*.ipynb``)."""
+    folder = edition.notebooks
+    if folder is None or not folder.is_dir():
+        return ''
+    found = sorted(n.name for n in folder.glob(f'{page.stem}*.ipynb')
+                   if n.stem == page.stem or n.stem.startswith(f'{page.stem}_'))
+    if not found:
+        return ''
+    items = ''.join(f'<code>{html.escape(folder.name)}/{html.escape(n)}</code> ' for n in found)
+    label = 'Companion notebook' if len(found) == 1 else 'Companion notebooks'
+    return f'<div class="notebook-link no-annotate">{label}: {items}</div>'
+
+
+def _generated_index(edition: Edition, title: str, pages: Sequence[Page],
+                     md: MarkdownIt) -> str:
+    """A title page for an edition without ``index.md``: its title, intro and contents."""
+    parts = [f'<h1>{render.title_html(title)}</h1>']
+    if edition.intro:
+        parts.append(md.render(edition.intro))
+    groups = ((edition.toc_groups[0], [p for p in pages if not p.appendix]),
+              (edition.toc_groups[1], [p for p in pages if p.appendix and p.top_level]))
+    for heading, group in groups:
+        if not group:
+            continue
+        parts.append(f'<h2>{html.escape(heading)}</h2><ol class="index-list">')
+        parts += [f'<li><a href="{p.filename}"><span class="toc-num">{html.escape(p.shown_label)}'
+                  f'</span> {render.title_html(p.title)}</a></li>' for p in group]
+        parts.append('</ol>')
+    return '\n'.join(parts)
+
