@@ -81,7 +81,7 @@ def test_boxes_and_paths() -> None:
     ({'title': 'T', 'editions': [{'id': 'a'}], 'colour': 'red'}, 'unknown key(s) colour'),
     ({'title': 'T', 'editions': [{'id': 'a', 'layot': 'book'}]}, 'editions[0]: unknown key'),
     ({'title': 'T', 'editions': [{'id': 'a', 'layout': 'deck'}]},
-     'editions[a].layout: expected one of book, slides, paper'),
+     'editions[a].layout: expected one of book, slides, paper, pdf'),
     ({'title': 'T', 'editions': [{'id': 'A b'}]}, 'editions[0].id'),
     ({'title': 'T', 'editions': [{'id': 'a'}, {'id': 'a'}]}, "the id 'a' is used twice"),
     ({'title': 'T', 'editions': [{'id': 'a', 'path': 'x'}, {'id': 'b', 'path': 'x'}]},
@@ -105,11 +105,30 @@ def test_boxes_and_paths() -> None:
     ({'title': 'T', 'editions': [{'id': 'a'}], 'storage_key': 'Bad Key'}, 'storage_key'),
     ({'title': ['T'], 'editions': [{'id': 'a'}]}, 'expected text'),
     ('just text', 'expected a mapping'),
+    ({'title': 'T', 'editions': [{'id': 'a', 'layout': 'pdf'}]}, 'a pdf edition needs "source'),
+    ({'title': 'T', 'editions': [{'id': 'a', 'layout': 'pdf', 'source': 'papers'}]},
+     'is a .pdf file under content/'),
+    ({'title': 'T', 'editions': [{'id': 'a', 'layout': 'pdf', 'source': '../x.pdf'}]},
+     'inside content/'),
+    ({'title': 'T', 'editions': [{'id': 'a', 'layout': 'pdf', 'source': 'x.pdf',
+                                  'group': 'g'}]}, 'editions[a].group: not available'),
+    ({'title': 'T', 'editions': [{'id': 'a', 'layout': 'pdf', 'source': 'x.pdf',
+                                  'pdf': 'auto'}]}, 'editions[a].pdf: not available'),
 ])
 def test_invalid_configs_name_the_key(data: Any, message: str) -> None:
     with pytest.raises(ConfigError) as err:
         parse(data)
     assert message in str(err.value)
+
+
+def test_pdf_edition() -> None:
+    project = parse({'title': 'T', 'editions': [
+        {'id': 'book'}, {'id': 'reading', 'layout': 'pdf', 'source': '/papers/Smith 2020.PDF'}]})
+    edition = project.edition('reading')
+    assert (edition.layout, edition.source, edition.path) == ('pdf', 'papers/Smith 2020.PDF',
+                                                               'reading')
+    assert edition.toc_groups == ('Outline', 'Pages')
+    assert project.source_dir(edition).name == 'Smith 2020.PDF'
 
 
 def test_load_project_reads_a_folder_or_file(tmp_path: Path) -> None:
