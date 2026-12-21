@@ -440,6 +440,9 @@ def _edition_template(project: Project, edition: Edition, template: str,
         '{{root}}': root,
         '{{store}}': project.storage_key,
         '{{edition}}': edition.id,
+        '{{pdf_editions}}': html.escape(json.dumps(
+            {e.id: f'{e.path}/' if e.path else '' for e in project.editions
+             if e.layout == 'pdf'})),
         '{{layout}}': edition.layout,
         '{{zoom}}': 'on' if features['figure_zoom'] else 'off',
         '{{home_href}}': home_href,
@@ -488,6 +491,7 @@ def _fill(project: Project, template: str, item: RenderedEdition, stem: str,
         '{{page_id}}': f'{edition.path}/{stem}' if edition.path else stem,
         '{{file}}': filename,
         '{{edition_switch}}': _switch_html(project, item, stem, filename),
+        '{{comments_id}}': f'{edition.id}/{stem}',
         **fields,
     }
     body = values.pop('{{body}}')
