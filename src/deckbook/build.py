@@ -50,10 +50,14 @@ LAYOUT_CSS: dict[str, tuple[str, ...]] = {
     'book': ('deckbook.css',),
     'slides': ('deckbook.css', 'slides.css'),
     'paper': ('deckbook.css', 'slides.css', 'paper.css'),
+    'pdf': ('deckbook.css', 'pdfview.css'),
 }
+PDF_VENDORS: tuple[str, ...] = ('pdfjs', 'pdf-lib')
+"""Vendored folders under ``static/vendor/`` that only sites with a PDF edition get."""
 FEATURE_BLOCK_RE: re.Pattern[str] = re.compile(
     r'<!--if:(?P<name>[a-z_]+)-->\n?(?P<body>.*?)<!--endif:(?P=name)-->\n?', re.S)
-LAYOUT_LABELS: dict[str, str] = {'book': 'Book', 'slides': 'Presentation', 'paper': 'Paper'}
+LAYOUT_LABELS: dict[str, str] = {'book': 'Book', 'slides': 'Presentation', 'paper': 'Paper',
+                                 'pdf': 'PDF'}
 
 
 #
@@ -78,6 +82,7 @@ class RenderedEdition:
         pdf: The PDF to offer (an existing file, or the typeset one in the cache), or ``None``.
         pdf_name: The name it is published and downloaded as.
         pdf_status: For a typeset PDF: ``built``, ``cached``, ``stale`` or ``none``.
+        pdf_pages: A PDF edition's page count (0 if unknown at build time).
     """
     edition: Edition
     title: str
@@ -88,6 +93,7 @@ class RenderedEdition:
     pdf: Optional[Path] = None
     pdf_name: str = ''
     pdf_status: str = ''
+    pdf_pages: int = 0
 
 
 @dataclass
@@ -109,8 +115,10 @@ class BuildResult:
         for item in self.editions:
             where = self.site / item.edition.path if item.edition.path else self.site
             pdf_note = f', PDF {item.pdf_status}' if item.pdf_status else ''
-            lines.append(f'{item.edition.id} ({item.edition.layout}): {len(item.pages)} pages '
-                         f'-> {where}{pdf_note}')
+            count = (f'{item.pdf_pages or "?"} PDF pages' if item.edition.layout == 'pdf'
+                     else f'{len(item.pages)} pages')
+            lines.append(f'{item.edition.id} ({item.edition.layout}): {count} -> {where}'
+                         f'{pdf_note}')
         return '\n'.join(lines)
 
 
@@ -151,7 +159,8 @@ def build_project(project: Project, out_dir: Optional[Path] = None, force_pdf: b
             raise FileNotFoundError(f'css: stylesheet not found: {css}')
     warnings += _prepare_pdfs(project, rendered, force_pdf, require_pdf)
     _reset(out, project)
-    shutil.copytree(STATIC_DIR, out / 'static')
+    has_pdf = any(e.layout == 'pdf' for e in project.editions)
+    shutil.copytree(STATIC_DIR, out / 'static', ignore=None if has_pdf else _skip_pdf_vendors)
     (out / '.nojekyll').write_text('')  # GitHub Pages from a branch: skip Jekyll
     if project.css:
         (out / PROJECT_CSS_DIR).mkdir(parents=True)
@@ -181,6 +190,8 @@ def render_edition(project: Project, edition: Edition) -> RenderedEdition:
         FileNotFoundError: If the edition's folder is missing.
         BuildError: If it has no pages.
     """
+    if edition.layout == 'pdf':
+        return _render_pdf_edition(project, edition)
     folder = project.source_dir(edition)
     pages = render.discover_pages(folder, project.content)
     if not pages:
@@ -380,6 +391,8 @@ def _write_edition(project: Project, item: RenderedEdition, rendered: Sequence[R
     edition = item.edition
     folder = out / edition.path if edition.path else out
     folder.mkdir(parents=True, exist_ok=True)
+    if edition.layout == 'pdf':
+        return _write_pdf_edition(project, item, rendered, template, folder)
     warnings: list[str] = []
     pdf_button = ''
     if item.pdf is not None:
@@ -425,9 +438,13 @@ def _edition_template(project: Project, edition: Edition, template: str,
     """The template with the edition's features applied and its fixed fields filled in."""
     features = {name: edition.on(name) for name in FEATURES}
     features['note_files'] = features['note_files'] and features['notes']
+    if edition.layout == 'pdf':
+        features['print'] = False  # a PDF edition offers "Download PDF" instead
     out = apply_features(template, features)
     root = edition.root
     sheets = [f'{root}static/css/{name}' for name in LAYOUT_CSS[edition.layout]]
+    if edition.layout == 'pdf':
+        sheets.insert(0, f'{root}static/vendor/pdfjs/pdf_viewer.css')
     sheets += [f'{root}static/css/auth.css'] + [f'{root}{PROJECT_CSS_DIR}/{c.name}'
                                                 for c in project.css]
     classes = [f'layout-{edition.layout}', f'edition-{edition.id}']
@@ -519,6 +536,113 @@ def _switch_html(project: Project, item: RenderedEdition, stem: str, filename: s
         links.append(f'<a href="{html.escape(href)}"{current} data-edition="{other.id}">'
                      f'{html.escape(other.label)}</a>')
     return f'<nav class="view-switch" aria-label="Edition">{"".join(links)}</nav>'
+
+
+def _render_pdf_edition(project: Project, edition: Edition) -> RenderedEdition:
+    """A PDF edition: no markdown pages, a viewer as its title page."""
+    source = project.source_dir(edition)
+    if not source.is_file():
+        raise BuildError(f'{edition.id}: PDF not found: {source}')
+    meta_title, page_count = _pdf_info(source)
+    title = edition.title or meta_title or source.stem
+    item = RenderedEdition(edition, title, [], _pdf_viewer_html(edition, source), [])
+    item.pdf, item.pdf_name, item.pdf_pages = source, source.name, page_count
+    return item
+
+
+def _write_pdf_edition(project: Project, item: RenderedEdition,
+                       rendered: Sequence[RenderedEdition], template: str,
+                       folder: Path) -> list[str]:
+    """Write a PDF edition: the viewer page, the PDF and ``sections.js``."""
+    edition = item.edition
+    assert item.pdf is not None
+    shutil.copyfile(item.pdf, folder / item.pdf.name)
+    download = (f'<a class="btn" id="download-pdf" href="{html.escape(item.pdf.name)}" '
+                f'download="{html.escape(item.pdf.name)}" title="Download the original PDF '
+                '(to print it, or read it elsewhere)">Download PDF</a>')
+    page_template = _edition_template(project, edition, template, rendered, download)
+    fields = {
+        '{{page_title}}': html.escape(item.title),
+        '{{sidebar}}': _pdf_sidebar_html(item),
+        '{{kicker}}': '',
+        '{{pager}}': '',
+        '{{companion}}': '',
+        '{{body}}': item.index_html,
+        '{{comments_id}}': f'{edition.id}/{pdf_page_id(item.pdf)}',
+    }
+    (folder / 'index.html').write_text(_fill(project, page_template, item, INDEX, fields),
+                                       encoding='utf-8')
+    items = {f'p{n}': {'page': 'index.html', 'anchor': f'page={n}', 'title': f'p. {n}',
+                       'kind': 'page'} for n in range(1, item.pdf_pages + 1)}
+    index_json = json.dumps({'order': [], 'items': items}, ensure_ascii=False)
+    (folder / SECTIONS_SCRIPT).write_text(f'window.BOOK_SECTIONS = {index_json};\n',
+                                          encoding='utf-8')
+    return []
+
+
+def pdf_page_id(pdf: Path) -> str:
+    """The page part of a PDF edition's comment id: its file stem, made safe (``smith-2020``).
+
+    Args:
+        pdf: The PDF.
+
+    Returns:
+        Letters, digits, ``_`` and ``-`` (at most 64).
+    """
+    return re.sub(r'[^A-Za-z0-9_-]+', '-', pdf.stem).strip('-')[:64] or 'pdf'
+
+
+def _pdf_info(path: Path) -> tuple[str, int]:
+    """The PDF's metadata title and page count, with PyMuPDF if it is installed (else
+    ``('', 0)``: the viewer finds both itself)."""
+    try:
+        import pymupdf
+    except ImportError:
+        return '', 0
+    try:
+        with pymupdf.open(path) as document:
+            return (document.metadata or {}).get('title', '').strip(), document.page_count
+    except Exception:  # noqa: BLE001 - a PDF PyMuPDF can't read may still open in PDF.js
+        return '', 0
+
+
+def _pdf_viewer_html(edition: Edition, pdf: Path) -> str:
+    """The viewer's markup (static/js/pdfview.mjs fills it in)."""
+    comments = edition.on('comments')
+    tools = ['<label class="pdf-goto">Page <input id="pdf-page" type="number" min="1" '
+             'value="1" aria-label="Page number"> of <span id="pdf-count">…</span></label>',
+             '<button id="pdf-fit" class="btn small" type="button" title="Fit the page width '
+             '(A− / A+ zoom)">Fit width</button>']
+    if comments:
+        tools += ['<button id="pdf-page-comment" class="btn small" type="button" '
+                  'title="Comment on the page as a whole (the only kind of comment on a '
+                  'scanned page)">+ Page comment</button>',
+                  '<button id="pdf-export" class="btn small" type="button" title="Download a '
+                  'copy of the PDF with these highlights and comments as PDF annotations">'
+                  'Export annotated PDF</button>']
+    return (f'<div class="pdf-toolbar no-annotate">{"".join(tools)}'
+            '<span id="pdf-status" class="pdf-status"></span></div>\n'
+            f'<div class="pdf-frame"><div id="pdf-container" class="pdf-container" tabindex="-1" '
+            f'data-src="{html.escape(pdf.name)}" data-edition="{edition.id}">'
+            '<div id="pdf-viewer" class="pdfViewer"></div></div></div>\n'
+            '<noscript><p>The PDF viewer needs JavaScript: <a href="'
+            f'{html.escape(pdf.name)}">open the PDF</a>.</p></noscript>\n'
+            f'<script type="module" src="{edition.root}static/js/pdfview.mjs"></script>')
+
+
+def _pdf_sidebar_html(item: RenderedEdition) -> str:
+    outline, pages = item.edition.toc_groups
+    return ('<nav class="toc no-annotate pdf-toc">'
+            f'<a class="book-title" href="index.html">{render.title_html(item.title)}</a>'
+            f'<div class="toc-group" id="pdf-outline-head" hidden>{html.escape(outline)}</div>'
+            '<ol class="toc-list" id="pdf-outline"></ol>'
+            f'<div class="toc-group">{html.escape(pages)}</div>'
+            '<ol class="toc-list pdf-page-list" id="pdf-page-list"></ol></nav>')
+
+
+def _skip_pdf_vendors(folder: str, names: list[str]) -> list[str]:
+    """``copytree`` ignore: leave out PDF.js and pdf-lib (sites without a PDF edition)."""
+    return [n for n in names if n in PDF_VENDORS] if Path(folder).name == 'vendor' else []
 
 
 def _sidebar_html(item: RenderedEdition, current: Optional[Page]) -> str:
