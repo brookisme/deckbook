@@ -9,6 +9,8 @@
  * - The book "has focus" unless the keyboard focus is in a text field, a panel (notes or
  *   comments) or a resize handle, or the last click was inside an open panel. There the arrows
  *   keep their normal job.
+ * - In a PDF edition (window.DeckPdf): ← / → previous / next page, ↑ / ↓ previous / next outline
+ *   entry (or 10 pages), and ⌃⇧− / ⌃⇧+ / ⌃⇧0 zoom the PDF.
  * - `DeckNav.goTo(num)` moves the book to a chapter, section or equation (from BOOK_SECTIONS),
  *   loading another page if needed (after saving the note).
  *
@@ -49,6 +51,10 @@
   async function goTo(num, opts = {}) {
     const item = SECTIONS.items[num];
     if (!item) return false;
+    if (item.kind === 'page' && item.page === PAGE_FILE && window.DeckPdf) {
+      window.DeckPdf.goToPage(Number(item.anchor.split('=')[1]));
+      return true;
+    }
     if (item.page !== PAGE_FILE) {
       if (window.DeckNotes) {
         await Promise.race([window.DeckNotes.flush(),
@@ -146,7 +152,8 @@
       ev.preventDefault();
       if (!window.TEXT_SIZE) return;
       const dir = {Equal: 1, NumpadAdd: 1, Minus: -1, NumpadSubtract: -1, Digit0: 0}[ev.code];
-      window.TEXT_SIZE.change(notesHaveFocus_() ? 'notes' : 'book', dir);
+      if (window.DeckPdf && !notesHaveFocus_()) window.DeckPdf.zoom(dir);
+      else window.TEXT_SIZE.change(notesHaveFocus_() ? 'notes' : 'book', dir);
       return;
     }
     if (ev.ctrlKey && ev.shiftKey && !ev.metaKey && !ev.altKey &&
@@ -176,7 +183,8 @@
     if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(ev.key)) return;
     ev.preventDefault();
     if (overlay && !overlay.hidden) showOverlay_(false);
-    move_(ev.key, ev.shiftKey);
+    if (window.DeckPdf) window.DeckPdf.key(ev.key);
+    else move_(ev.key, ev.shiftKey);
   }
 
   /** @return {boolean} Whether the arrows should move the book (see the file overview). */
