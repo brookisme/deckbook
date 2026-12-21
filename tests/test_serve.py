@@ -278,6 +278,39 @@ def test_comments_are_kept_per_edition_id(make_project: Callable[..., Path]) -> 
         server.server_close()
 
 
+def test_pdf_edition_comments_and_files(tmp_path: Path) -> None:
+    pymupdf = pytest.importorskip('pymupdf')
+    document = pymupdf.open()
+    document.new_page().insert_text((72, 72), 'Some text.')
+    (tmp_path / 'content').mkdir()
+    document.save(tmp_path / 'content/smith-2020.pdf')
+    (tmp_path / 'deckbook.yaml').write_text(
+        'title: T\neditions:\n  - id: reading\n    layout: pdf\n'
+        '    source: smith-2020.pdf\n')
+    project = load_project(tmp_path)
+    build_project(project)
+    server = make_server(project, port=0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        client = Client(server.server_address[1])
+        api = '/api/comments/reading/smith-2020'
+        page_comment = {'anchor': {'exact': '', 'prefix': '', 'suffix': '', 'page': 1},
+                        'body': 'On the page'}
+        assert client.json('POST', api, {'anchor': {**ANCHOR, 'page': 1}, 'body': 'x'})[0] == 201
+        assert client.json('POST', api, page_comment)[0] == 201
+        assert client.json('POST', api, {'anchor': {**ANCHOR, 'page': 0}, 'body': 'x'})[0] == 400
+        stored = json.loads((tmp_path / 'comments/reading/smith-2020.json').read_text())
+        assert [c['anchor']['page'] for c in stored] == [1, 1]
+        for path, kind in (('/static/js/pdfview.mjs', 'text/javascript'),
+                           ('/static/vendor/pdfjs/pdf.worker.min.mjs', 'text/javascript'),
+                           ('/smith-2020.pdf', 'application/pdf')):
+            status, headers, _ = client.request('GET', path)
+            assert status == 200 and headers['content-type'].startswith(kind), path
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 def test_cli_migrates_comments(make_project: Callable[..., Path],
                                capsys: pytest.CaptureFixture[str]) -> None:
     config = 'title: T\neditions:\n  - id: book\n    path: ""\n    source: paper\n'
