@@ -8,6 +8,7 @@ License: BSD 3-Clause
 #
 import http.client
 import json
+import re
 import socket
 import threading
 from pathlib import Path
@@ -116,6 +117,28 @@ def test_pages_and_comments_per_edition(served: Callable[..., Client]) -> None:
     assert status == 403
 
 
+def test_caching(served: Callable[..., Client]) -> None:
+    client = served()
+    status, headers, page = client.request('GET', '/slides/01_intro.html')
+    assert status == 200 and headers['cache-control'] == 'no-store'
+    found = re.search(r'src="\.\./static/js/deckbook\.js\?v=([0-9a-f]{10})"', page)
+    assert found and 'src="sections.js?v=' in page and '<style>html { background:' in page
+    status, headers, _ = client.request('GET', f'/static/js/deckbook.js?v={found[1]}')
+    assert status == 200 and headers['cache-control'] == 'public, max-age=31536000, immutable'
+    vendor = client.request('GET', '/static/vendor/katex/katex.min.js')[1]['cache-control']
+    assert vendor == 'public, max-age=86400'
+    status, headers, _ = client.request('GET', '/figures/plot.png')
+    assert status == 200 and headers['cache-control'] == 'public, no-cache'
+    modified = headers['last-modified']
+    status, headers, _ = client.request('GET', '/figures/plot.png',
+                                        headers={'If-Modified-Since': modified})
+    assert status == 304
+    assert client.request('GET', '/static/js/nope.js?v=1')[1]['cache-control'] == 'no-store'
+    assert client.json('GET', '/api/comments/slides/01_intro')[0] == 200
+    assert client.request('GET', '/api/session')[1]['cache-control'] == 'no-store'
+    assert client.request('GET', '/slides/')[1]['cache-control'] == 'no-store'
+
+
 def test_notes_and_settings(served: Callable[..., Client]) -> None:
     client = served()
     assert client.json('GET', '/api/notes') == (200, {'text': '', 'revision': '',
@@ -144,6 +167,8 @@ def test_logins_protect_marked_editions(served: Callable[..., Client]) -> None:
     assert status == 303 and headers['location'] == '/login?next=/slides/01_intro.html'
     assert client.request('GET', '/figures/plot.png')[0] == 303  # assets may be private
     assert client.request('GET', '/static/js/deckbook.js')[0] == 200
+    assert client.request('GET', '/static/js/deckbook.js')[1]['cache-control'] == \
+        'private, no-cache'  # behind a login: the reader's browser only
     status, _, text = client.request('GET', '/paper/01_intro.html')  # not protected
     assert status == 200 and 'data-auth="on" data-role="viewer"' in text
     assert client.request('GET', '/index.html')[0] == 200  # the home page lists them all
