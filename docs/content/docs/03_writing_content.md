@@ -13,6 +13,7 @@ editions:
     pages:                            # numbered 1, 2, 3… in this order
       - intro.md
       - preview/results.md            # paths are relative to the edition's folder
+      - /shared/summary.md            # a leading / starts from content/
       - {path: refs.md, label: ''}    # no number
     appendix:
       - path: methods.md              # A: the part's own front page
@@ -33,12 +34,14 @@ editions:
   page takes no number.
 - **The file name is the page's address**: `results.md` becomes `results.html` wherever it is
   listed, so moving or relabelling a page keeps its comments, notes and links.
+- **Paths** are relative to the edition's folder, or start from `content/` with a leading
+  `/` (`/shared/summary.md`), so editions can share a page. `..` is refused.
 - A part needs `path`, `pages` or both.
 - `index.md` is the title page (optional; otherwise one is generated from the edition's
   `intro`).
 
 The build stops if a listed file is missing, two pages have the same file name or label, or a
-path leaves `content/`. It warns about a `.md` file directly in the edition's folder that no list
+path uses `..`. It warns about a `.md` file directly in the edition's folder that no list
 names (files in subfolders never warn). Coming from deckbook 0.2, which numbered pages from
 names like `01_intro.md` and `A4_3_results.md`, run `deckbook pages`: it prints the lists that
 keep the old numbers.
