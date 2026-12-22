@@ -1,17 +1,17 @@
 """
 Render
 
-Markdown to HTML for one edition: finding its pages, parsing them with the edition's layout, and
+Markdown to HTML for one edition: reading its pages, parsing them with the edition's layout, and
 the indexes the reader's scripts use.
 
-Pages, in an edition's folder:
+Pages are the files the edition's ``pages`` and ``appendix`` list (paths relative to its folder;
+see :func:`list_pages` for the labels). In an edition's folder:
 
 - ``index.md`` (optional): the title page. A line ``{{overview}}`` becomes a linked table of the
   top-level pages, with each page's ``<!-- result: ... -->`` text in a second column.
-- ``NN_slug.md``: one page per section or chapter, numbered ``NN`` (``00`` allowed).
-- ``X_slug.md``: an appendix page labelled with a capital letter (``A``, ``B``, …), and
-  ``A4_3_slug.md`` / ``A1_slug.md``: appendix pages labelled ``A.4.3`` / ``A.1``. An appendix
-  page's ``{{appendix}}`` line becomes a linked table of the appendix pages under it.
+- A file's name is its page's address (``results.md`` is ``results.html``).
+- An appendix part's front page's ``{{appendix}}`` line becomes a linked table of the part's
+  subsections.
 - A page with an ``<!-- unnumbered -->`` line shows no number (references, declarations).
 - ``<!-- match: stem, other_stem -->`` (or ``<!-- slides: ... -->``) names the pages of the
   other editions in its group that this page corresponds to (the edition switch).
@@ -45,7 +45,7 @@ import html
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Mapping, Optional, Sequence
+from typing import Any, Callable, Mapping, Optional, Sequence
 
 from markdown_it import MarkdownIt
 from markdown_it.rules_core import StateCore
@@ -56,7 +56,7 @@ from mdit_py_plugins.dollarmath import dollarmath_plugin
 from mdit_py_plugins.footnote import footnote_plugin
 
 from deckbook import numbering
-from deckbook.config import DEFAULT_BOXES
+from deckbook.config import DEFAULT_BOXES, Edition, PageSpec, PartSpec, Project
 from deckbook.numbering import NumberedPage, PageSource
 from deckbook.snippets import read_markdown
 
@@ -64,9 +64,8 @@ from deckbook.snippets import read_markdown
 #
 # CONSTANTS
 #
-SECTION_RE: re.Pattern[str] = re.compile(r'^(?P<num>\d{2})_(?P<slug>[a-z0-9_]+)$')
-APPENDIX_RE: re.Pattern[str] = re.compile(
-    r'^(?P<letter>[A-Z])(?P<ref>\d+(?:_\d+)*)?_(?P<slug>[a-z][a-z0-9_]*)$')
+STEM_RE: re.Pattern[str] = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
+MAX_PARTS: int = 26
 INDEX_STEM: str = 'index'
 TITLE_MATH_RE: re.Pattern[str] = re.compile(r'\$([^$]+)\$')
 RESULT_RE: re.Pattern[str] = re.compile(r'<!--\s*result:\s*(?P<text>.*?)\s*-->', re.S)
@@ -110,9 +109,9 @@ class Page:
     """One page of an edition.
 
     Attributes:
-        stem: File stem, also the output file stem (e.g. ``04_plot_models``).
-        label: ``'4'`` for section 4; ``'B'`` for appendix B; ``'A.4.3'`` for appendix material
-            on section 4.3.
+        stem: File stem, also the output file stem and the page's address (``plot_models``).
+        label: Its number: ``'4'`` for the fourth main page, ``'B'`` for appendix part B,
+            ``'B.2'`` for its second subsection, or the label the config gave (``''``: none).
         title: Text of the page's first ``#`` heading.
         source: Path to the markdown source.
         text: The source with snippets expanded.
@@ -121,6 +120,13 @@ class Page:
         numbered: ``False`` if the page has an ``<!-- unnumbered -->`` line.
         body_html: Rendered article HTML.
         headings: ``##`` / ``###`` headings of the page.
+        in_appendix: Whether the page is in the appendix.
+        top: Whether it is a main page or an appendix part's front page (not a subsection).
+        part: The label of its appendix part (``''`` for main pages).
+        divider: Whether it is the front page of a part with subsections (its ``##`` headings
+            are not numbered, since the subsections take ``<part>.1``, ``<part>.2``…).
+        part_heading: For the first subsection of a part with no front page: the part's label
+            and title, shown as a heading in the contents.
     """
     stem: str
     label: str
@@ -132,6 +138,11 @@ class Page:
     numbered: bool = True
     body_html: str = ''
     headings: list[Heading] = field(default_factory=list)
+    in_appendix: bool = False
+    top: bool = True
+    part: str = ''
+    divider: bool = False
+    part_heading: tuple[str, str] = ('', '')
 
     @property
     def shown_label(self) -> str:
@@ -146,62 +157,123 @@ class Page:
     @property
     def appendix(self) -> bool:
         """Whether the page is in the appendix."""
-        return self.label[:1].isalpha()
+        return self.in_appendix
 
     @property
     def top_level(self) -> bool:
-        """Whether the page is a section or a lettered appendix (not ``A.4.3``)."""
-        return not self.appendix or '.' not in self.label
-
-    @property
-    def sort_key(self) -> tuple[int, tuple[int, ...]]:
-        """Sections by number, then appendix pages by letter and reference."""
-        if not self.appendix:
-            return (0, (int(self.label),))
-        parts = self.label.split('.')
-        return (1, (ord(parts[0]), *(int(n) for n in parts[1:])))
+        """Whether the page is a main page or an appendix part's front page."""
+        return self.top
 
 
-def discover_pages(folder: Path, content_dir: Path) -> list[Page]:
-    """Find the section and appendix sources of one edition.
+def edition_pages(project: Project, edition: Edition) -> list[Page]:
+    """An edition's pages, read and labelled as its ``pages`` and ``appendix`` list them.
 
     Args:
-        folder: The edition's folder.
-        content_dir: The content folder (for snippets).
+        project: The project.
+        edition: A ``book``, ``slides`` or ``paper`` edition.
 
     Returns:
-        Pages in reading order: sections by number, then the appendix.
+        The pages, in reading order.
 
     Raises:
-        FileNotFoundError: If ``folder`` does not exist.
-        ValueError: If a source has no ``#`` title, or two sources share a label.
+        ValueError: If the edition lists no pages, a page has no title, or two pages share an
+            address or a label.
+        FileNotFoundError: If its folder or a listed file is missing.
+    """
+    if not edition.listed:
+        raise ValueError(no_pages_message(edition))
+    return list_pages(project.source_dir(edition), project.content, edition.pages,
+                      edition.appendix)
+
+
+def no_pages_message(edition: Edition) -> str:
+    """The error for an edition that lists no pages.
+
+    Args:
+        edition: The edition.
+
+    Returns:
+        The message, pointing at ``deckbook pages``.
+    """
+    return (f'{edition.id}: no pages listed: add "pages:" (and "appendix:") to the edition in '
+            'the config (`deckbook pages` prints them for the files there now)')
+
+
+def list_pages(folder: Path, content_dir: Path, pages: Sequence[PageSpec],
+               appendix: Sequence[PartSpec] = ()) -> list[Page]:
+    """Read an edition's pages, as its config lists them, and label them by position.
+
+    Main pages are numbered 1, 2, 3… in order; appendix parts are lettered A, B, C…, and a
+    part's subsections ``<letter>.1``, ``<letter>.2``…. A ``label`` in the config replaces the
+    label shown (the pages after it keep their positions); ``label: ''``, or an
+    ``<!-- unnumbered -->`` line, hides the number, and such a page takes no number.
+
+    Args:
+        folder: The edition's folder; the listed paths are relative to it.
+        content_dir: The content folder (for snippets).
+        pages: The main pages, in order.
+        appendix: The appendix parts, in order.
+
+    Returns:
+        Pages in reading order: the main pages, then each part's front page and subsections.
+
+    Raises:
+        FileNotFoundError: If ``folder`` or a listed file does not exist.
+        ValueError: If a page has no ``#`` title, two pages share an address or a label, a
+            file name is not usable as an address, or there are more than 26 parts.
         deckbook.snippets.SnippetError: If a snippet cannot be inserted.
     """
     if not folder.is_dir():
         raise FileNotFoundError(f'content folder not found: {folder}')
-    pages: list[Page] = []
-    for path in sorted(folder.glob('*.md')):
-        match = SECTION_RE.match(path.stem)
-        if match:
-            label = str(int(match['num']))
+    result: list[Page] = []
+    count = 0
+    for spec in pages:
+        page = _read_page(folder, spec.path, content_dir)
+        count = _set_label(page, spec.label, count, lambda n: str(n))
+        result.append(page)
+    letters = 0
+    for part in appendix:
+        if part.label == '':
+            letter = ''
         else:
-            match = APPENDIX_RE.match(path.stem)
-            if not match:
-                continue
-            ref = match['ref']
-            label = match['letter'] + ('.' + ref.replace('_', '.') if ref else '')
-        text = read_markdown(path, content_dir)
-        title = title_of(text)
-        if not title:
-            raise ValueError(f'{path.name} has no "# title" line')
-        prose = without_code(text)
-        pages.append(Page(path.stem, label, title, path, text, _result(prose),
-                          read_matches(prose), not UNNUMBERED_RE.search(prose)))
-    labels = [p.label for p in pages]
-    duplicates = sorted({lab for lab in labels if labels.count(lab) > 1})
-    if duplicates:
-        raise ValueError(f'{folder}: two pages share a number: {duplicates}')
-    return sorted(pages, key=lambda p: p.sort_key)
+            letters += 1
+            if letters > MAX_PARTS:
+                raise ValueError(f'{folder}: more than {MAX_PARTS} appendix parts')
+            letter = part.label or chr(ord('A') + letters - 1)
+        if part.path:
+            page = _read_page(folder, part.path, content_dir)
+            page.in_appendix, page.part, page.divider = True, letter, bool(part.pages)
+            if page.numbered and letter:
+                page.label = letter
+            else:
+                page.label, page.numbered = '', False
+            result.append(page)
+        sub = 0
+        for i, spec in enumerate(part.pages):
+            page = _read_page(folder, spec.path, content_dir)
+            page.in_appendix, page.top, page.part = True, False, letter
+            sub = _set_label(page, spec.label, sub,
+                             lambda n, letter=letter: f'{letter}.{n}' if letter else str(n))
+            if i == 0 and not part.path:
+                page.part_heading = (letter, part.title)
+            result.append(page)
+    _check_unique(result, folder)
+    return result
+
+
+def unlisted_files(folder: Path, pages: Sequence[Page]) -> list[str]:
+    """Markdown files directly in an edition's folder that its lists leave out.
+
+    Args:
+        folder: The edition's folder.
+        pages: The listed pages.
+
+    Returns:
+        Their names, sorted (``index.md`` and files in subfolders are never reported).
+    """
+    listed = {p.source.resolve() for p in pages}
+    return sorted(path.name for path in folder.glob('*.md')
+                  if path.name != 'index.md' and path.resolve() not in listed)
 
 
 def read_matches(text: str) -> list[str]:
@@ -340,21 +412,51 @@ def render_pages(pages: Sequence[Page], index_text: str, md: MarkdownIt, layout:
     problems: list[str] = []
     if layout == 'paper':
         sources = [PageSource(INDEX_STEM, '', False, index_text)] + [
-            PageSource(p.stem, p.shown_label, p.numbered, p.text) for p in pages]
+            page_source(p) for p in pages]
         found, problems = numbering.number_pages(sources, slug=slugify, where=where or 'paper')
         numbered = list(found)
-    appendix_table = overview_html([p for p in pages if p.appendix and '.' in p.label], md,
-                                   ('Page', 'Contents'))
     for page, numbers in zip(pages, numbered[1:]):
         label = page.shown_label if layout == 'paper' else ''
         page.body_html, page.headings = render_markdown(page.text, md, label, numbers)
-        page.body_html = page.body_html.replace(APPENDIX_MARKER, appendix_table)
+        if APPENDIX_MARKER in page.body_html:
+            page.body_html = page.body_html.replace(APPENDIX_MARKER, overview_html(
+                appendix_contents(pages, page), md, ('Page', 'Contents')))
     index_html = ''
     if index_text:
         index_html = render_markdown(index_text, md, '', numbered[0])[0]
         index_html = index_html.replace(OVERVIEW_MARKER, overview_html(
             [p for p in pages if p.top_level], md))
     return index_html, problems
+
+
+def page_source(page: Page) -> PageSource:
+    """What numbering needs to know about a page.
+
+    Args:
+        page: A listed page.
+
+    Returns:
+        Its :class:`~deckbook.numbering.PageSource`.
+    """
+    return PageSource(page.stem, page.shown_label, page.numbered, page.text,
+                      appendix=page.in_appendix, divider=page.divider, part=page.part)
+
+
+def appendix_contents(pages: Sequence[Page], page: Page) -> list[Page]:
+    """The pages a ``{{appendix}}`` line on ``page`` lists: its part's subsections when it is
+    a part's front page, else every appendix subsection.
+
+    Args:
+        pages: The edition's pages.
+        page: The page holding the line.
+
+    Returns:
+        The pages, in order.
+    """
+    subsections = [p for p in pages if p.in_appendix and not p.top]
+    if page.in_appendix and page.top:
+        return [p for p in subsections if p.part == page.part]
+    return subsections
 
 
 def overview_html(pages: Sequence[Page], md: MarkdownIt,
@@ -401,7 +503,8 @@ def sections_index(pages: Sequence[Page]) -> dict[str, Any]:
     order: list[str] = []
     items: dict[str, dict[str, str]] = {}
     for page in pages:
-        key = page.label
+        # an unnumbered page still is a stop for the keyboard, under its address
+        key = page.label or f'page:{page.stem}'
         if key in items:
             continue
         order.append(key)
@@ -649,3 +752,44 @@ def _collect_headings(tokens: list[Token]) -> list[Heading]:
             headings.append(Heading(int(token.tag[1]), anchor,
                                     f'{number} {text}' if number else text))
     return headings
+
+
+def _read_page(folder: Path, relative: str, content_dir: Path) -> Page:
+    """Read one listed page (its label is set by the caller)."""
+    path = folder / relative
+    if not path.is_file():
+        raise FileNotFoundError(f'{folder.name}/{relative}: listed in the config but not found')
+    if not STEM_RE.match(path.stem):
+        raise ValueError(f'{relative}: the file name (its page address) may use only letters, '
+                         'digits, _ and -')
+    text = read_markdown(path, content_dir)
+    title = title_of(text)
+    if not title:
+        raise ValueError(f'{relative} has no "# title" line')
+    prose = without_code(text)
+    return Page(path.stem, '', title, path, text, _result(prose), read_matches(prose),
+                not UNNUMBERED_RE.search(prose))
+
+
+def _set_label(page: Page, label: Optional[str], count: int,
+               positional: Callable[[int], str]) -> int:
+    """Give a page its label; return the position counter after it."""
+    if label == '' or not page.numbered:
+        page.label, page.numbered = '', False
+        return count
+    count += 1
+    page.label = label or positional(count)
+    return count
+
+
+def _check_unique(pages: Sequence[Page], folder: Path) -> None:
+    stems = [p.stem for p in pages]
+    repeated = sorted({s for s in stems if stems.count(s) > 1} | ({INDEX_STEM} & set(stems)))
+    if repeated:
+        raise ValueError(f'{folder}: two pages would have the same address (file name): '
+                         f'{repeated}' + (' (index is the title page)' if INDEX_STEM in repeated
+                                          else ''))
+    labels = [p.label for p in pages if p.label]
+    repeated = sorted({lab for lab in labels if labels.count(lab) > 1})
+    if repeated:
+        raise ValueError(f'{folder}: two pages share a label: {repeated}')
