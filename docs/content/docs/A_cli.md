@@ -4,6 +4,7 @@
 deckbook init [FOLDER] [--title TITLE] [--kind book|talk]
 deckbook build [-c CONFIG] [-o OUT] [--force-pdf] [--require-pdf]
 deckbook pdf [EDITION ...] [-c CONFIG] [--force] [--require-pdf]
+deckbook pages [EDITION ...] [-c CONFIG]
 deckbook ingest SOURCE --name NAME [-c CONFIG] [--layout paper|book|slides] [--force]
 deckbook migrate-comments [-c CONFIG] [--comments-s3 URL] [--dry-run]
 deckbook serve [-c CONFIG] [--host H] [--port P] [--tries N] [--no-rebuild] [--comments-s3 URL]
