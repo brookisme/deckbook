@@ -33,6 +33,12 @@ editions:
     source: book
     path: ''
     layout: book
+    # the pages, in order (numbered 1, 2, … by position), then the appendix (A, B, …)
+    pages:
+      - introduction.md
+      - next_steps.md
+    appendix:
+      path: details.md
 features:
   print: true
 """
@@ -46,10 +52,18 @@ editions:
     label: Presentation
     layout: slides
     group: talk
+    pages:
+      - introduction.md
+    appendix:
+      path: methods.md
   - id: paper
     label: Paper
     layout: paper
     group: talk
+    pages:
+      - introduction.md
+    appendix:
+      path: methods.md
     features:
       print: true
 """
@@ -61,34 +75,34 @@ SHARED: str = """| Group | What it holds |
 PAGES: dict[str, dict[str, str]] = {
     'book': {
         'index.md': '# {title}\n\nA short introduction to the book.\n\n{{{{overview}}}}\n',
-        '01_introduction.md': (
+        'introduction.md': (
             '# Introduction\n<!-- result: what the book is about -->\n\n'
             '## Why\n\nText with maths: $e^{{i\\pi}} + 1 = 0$.\n\n'
             '$$\nf(x) = \\int_0^x g(t)\\,dt \\tag{{1.1}}\n$$\n\n'
             '::: key The main idea\nBoxes hold key results, notes and asides.\n:::\n\n'
             '## A shared table\n\n[[include: shared/summary.md]]\n'),
-        '02_next_steps.md': ('# Next steps\n<!-- result: where to go from here -->\n\n'
-                             'See [the introduction](01_introduction.html#why).\n'),
-        'A_details.md': '# Details\n\nAppendix pages are lettered.\n',
+        'next_steps.md': ('# Next steps\n<!-- result: where to go from here -->\n\n'
+                          'See [the introduction](introduction.html#why).\n'),
+        'details.md': '# Details\n\nAppendix pages are lettered.\n',
     },
     'slides': {
         'index.md': '# {title}\n\n{{{{overview}}}}\n',
-        '01_introduction.md': (
+        'introduction.md': (
             '# Introduction\n<!-- result: the question -->\n\n'
             '::::: cols 3 2\n:::: col\n### The question\n\n- one\n- two\n::::\n'
             ':::: col\n::: key Takeaway\nThe answer, in a sentence.\n:::\n::::\n:::::\n\n'
             '[[include: shared/summary.md]]\n'),
-        'A_methods.md': '# Methods\n\nMore detail for the curious.\n',
+        'methods.md': '# Methods\n\nMore detail for the curious.\n',
     },
     'paper': {
         'index.md': '# {title}\n\n{{{{overview}}}}\n',
-        '01_introduction.md': (
-            '# Introduction {{#sec:intro}}\n<!-- match: 01_introduction -->\n'
+        'introduction.md': (
+            '# Introduction {{#sec:intro}}\n<!-- match: introduction -->\n'
             '<!-- result: the question -->\n\n'
             '## Background {{#sec:background}}\n\nThe paper says it in prose (@tab:groups).\n\n'
             'Table: The groups. {{#tab:groups}}\n\n[[include: shared/summary.md]]\n\n'
             '::: key\nBoxes become run-in paragraphs in a paper.\n:::\n'),
-        'A_methods.md': '# Methods\n<!-- match: A_methods -->\n\nSee @sec:background.\n',
+        'methods.md': '# Methods\n<!-- match: methods -->\n\nSee @sec:background.\n',
     },
 }
 
