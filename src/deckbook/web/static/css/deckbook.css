@@ -46,7 +46,15 @@
 
 * { box-sizing: border-box; }
 
-html { scroll-padding-top: 4rem; }
+html { scroll-padding-top: 4rem; background: var(--paper); }
+
+/* Moving to another page keeps this one on screen until the next is ready, then fades across
+   (browsers with cross-document view transitions; others just load the page). */
+@view-transition { navigation: auto; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 0.12s; }
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root), ::view-transition-new(root) { animation: none; }
+}
 
 body {
   margin: 0;
