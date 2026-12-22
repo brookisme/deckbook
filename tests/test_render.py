@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from deckbook import render
+from deckbook.config import PageSpec, PartSpec
 from deckbook.render import Heading, Page
 
 
@@ -22,37 +23,69 @@ def page(stem: str, label: str, title: str = 'T', body: str = '',
     return Page(stem, label, title, Path(f'{stem}.md'), body_html=body, headings=headings or [])
 
 
-def test_discover_pages_orders_sections_then_appendix(tmp_path: Path) -> None:
-    for name in ('B_more', 'A4_3_results', '02_two', '00_zero', 'A_first', 'notes', 'index'):
-        (tmp_path / f'{name}.md').write_text(f'# {name}\n<!-- match: x.md, y -->\n')
-    (tmp_path / '10_ten.md').write_text('# Ten\n<!-- unnumbered -->\n<!-- result: R -->\n')
-    pages = render.discover_pages(tmp_path, tmp_path)
-    assert [p.label for p in pages] == ['0', '2', '10', 'A', 'A.4.3', 'B']
-    assert pages[0].matches == ['x', 'y']
-    ten = pages[2]
-    assert not ten.numbered and ten.shown_label == '' and ten.result == 'R'
-    assert [p.top_level for p in pages] == [True, True, True, True, False, True]
+def write(folder: Path, names: str, extra: str = '') -> None:
+    for name in names.split():
+        path = folder / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f'# {path.stem}\n{extra}')
+
+
+def test_list_pages_labels_by_position(tmp_path: Path) -> None:
+    write(tmp_path, 'intro.md old/gp.md refs.md x.md front.md y.md z.md w.md')
+    (tmp_path / 'refs.md').write_text('# Refs\n<!-- unnumbered -->\n<!-- result: R -->\n')
+    (tmp_path / 'intro.md').write_text('# Intro\n<!-- match: x.md, y -->\n')
+    pages = render.list_pages(
+        tmp_path, tmp_path,
+        [PageSpec('old/gp.md'), PageSpec('intro.md'), PageSpec('refs.md'), PageSpec('x.md', '7')],
+        [PartSpec('front.md', pages=(PageSpec('y.md'), PageSpec('z.md', 'A.4.3'),
+                                     PageSpec('w.md')))])
+    assert [(p.stem, p.label) for p in pages] == [
+        ('gp', '1'), ('intro', '2'), ('refs', ''), ('x', '7'), ('front', 'A'), ('y', 'A.1'),
+        ('z', 'A.4.3'), ('w', 'A.3')]
+    assert pages[0].source == tmp_path / 'old/gp.md' and pages[1].matches == ['x', 'y']
+    assert not pages[2].numbered and pages[2].result == 'R'
+    assert [(p.top, p.part, p.divider) for p in pages[4:6]] == [(True, 'A', True),
+                                                                (False, 'A', False)]
+
+
+def test_list_pages_parts(tmp_path: Path) -> None:
+    write(tmp_path, 'a.md b.md c.md d.md e.md')
+    pages = render.list_pages(tmp_path, tmp_path, [PageSpec('a.md')], [
+        PartSpec('b.md'), PartSpec(pages=(PageSpec('c.md'), PageSpec('d.md', 'B.9'))),
+        PartSpec(label='Z', pages=(PageSpec('e.md'),))])
+    assert [p.label for p in pages] == ['1', 'A', 'B.1', 'B.9', 'Z.1']
+    assert not pages[1].divider and pages[1].in_appendix and not pages[0].in_appendix
+    assert pages[2].part_heading == ('B', '') and pages[3].part_heading == ('', '')
+    assert render.unlisted_files(tmp_path, pages) == []
+    write(tmp_path, 'stray.md index.md sub/skip.md')
+    assert render.unlisted_files(tmp_path, pages) == ['stray.md']
+
+
+def test_list_pages_errors(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError):
+        render.list_pages(tmp_path / 'missing', tmp_path, [PageSpec('a.md')])
+    with pytest.raises(FileNotFoundError, match='not found'):
+        render.list_pages(tmp_path, tmp_path, [PageSpec('a.md')])
+    (tmp_path / 'a.md').write_text('no title\n')
+    with pytest.raises(ValueError, match='no "# title"'):
+        render.list_pages(tmp_path, tmp_path, [PageSpec('a.md')])
+    write(tmp_path, 'a.md b.md sub/a.md sub/index.md bad.name.md')
+    with pytest.raises(ValueError, match='same address'):
+        render.list_pages(tmp_path, tmp_path, [PageSpec('a.md'), PageSpec('sub/a.md')])
+    with pytest.raises(ValueError, match='same address'):
+        render.list_pages(tmp_path, tmp_path, [PageSpec('sub/index.md')])
+    with pytest.raises(ValueError, match='share a label'):
+        render.list_pages(tmp_path, tmp_path, [PageSpec('a.md'), PageSpec('b.md', '1')])
+    with pytest.raises(ValueError, match='letters, digits'):
+        render.list_pages(tmp_path, tmp_path, [PageSpec('bad.name.md')])
 
 
 def test_markers_in_code_are_not_read(tmp_path: Path) -> None:
     (tmp_path / '01_a.md').write_text('# A\n\nWrite `<!-- unnumbered -->` or\n\n```\n'
                                       '<!-- match: 02_x -->\n<!-- result: no -->\n```\n')
-    page = render.discover_pages(tmp_path, tmp_path)[0]
+    page = render.list_pages(tmp_path, tmp_path, [PageSpec('01_a.md')])[0]
     assert page.numbered and page.matches == [] and page.result == ''
     assert render.without_code('a `x` b\n~~~\ny\n~~~\nc') == 'a  b\n\nc'
-
-
-def test_discover_pages_errors(tmp_path: Path) -> None:
-    with pytest.raises(FileNotFoundError):
-        render.discover_pages(tmp_path / 'missing', tmp_path)
-    (tmp_path / '01_a.md').write_text('no title\n')
-    with pytest.raises(ValueError, match='no "# title"'):
-        render.discover_pages(tmp_path, tmp_path)
-    (tmp_path / '01_a.md').write_text('# A\n')
-    (tmp_path / '1_b.md').write_text('# B\n')
-    (tmp_path / '01_b.md').write_text('# B\n')
-    with pytest.raises(ValueError, match='share a number'):
-        render.discover_pages(tmp_path, tmp_path)
 
 
 def test_title_slug_and_title_html() -> None:
@@ -122,8 +155,10 @@ def test_asset_paths_get_the_root_below_the_site_root() -> None:
 
 def test_overview_and_appendix_tables() -> None:
     pages = [Page('01_a', '1', 'A', Path('a'), text='# A\n<!-- result: R1 -->\n', result='R1'),
-             Page('A_x', 'A', 'X', Path('b'), text='# X\n\n{{appendix}}\n'),
-             Page('A1_y', 'A.1', 'Y', Path('c'), text='# Y\n')]
+             Page('A_x', 'A', 'X', Path('b'), text='# X\n\n{{appendix}}\n', in_appendix=True,
+                  part='A', divider=True),
+             Page('A1_y', 'A.1', 'Y', Path('c'), text='# Y\n', in_appendix=True, top=False,
+                  part='A')]
     md = render.make_markdown('slides')
     index_html, _ = render.render_pages(pages, '# Deck\n\n{{overview}}\n', md, 'slides')
     assert '<tr data-href="01_a.html"><td class="num">1</td>' in index_html
@@ -136,9 +171,10 @@ def test_sections_index_numbers_h2_when_not_written() -> None:
                   [Heading(2, 'first', 'First'), Heading(3, 'sub', 'Sub'),
                    Heading(2, 'second', 'Second')]),
              page('02_b', '2', 'B', '', [Heading(2, 'x', '2.4 Written'), Heading(2, 'y', 'Other')]),
-             page('A_c', 'A', 'C')]
+             page('A_c', 'A', 'C'), page('refs', '', 'Refs')]
+    pages[-2].in_appendix = True
     index = render.sections_index(pages)
-    assert index['order'] == ['1', '1.1', '1.2', '2', '2.4', 'A']
+    assert index['order'] == ['1', '1.1', '1.2', '2', '2.4', 'A', 'page:refs']
     assert index['items']['1.2'] == {'page': '01_a.html', 'anchor': 'second', 'title': 'Second',
                                      'kind': 'section'}
     assert index['items']['2.4']['title'] == 'Written'
