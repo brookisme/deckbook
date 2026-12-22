@@ -21,6 +21,7 @@ License: BSD 3-Clause
 #
 # IMPORTS
 #
+import hashlib
 import html
 import json
 import re
@@ -44,6 +45,9 @@ WEB_DIR: Path = Path(__file__).parent / 'web'
 TEMPLATE_PATH: Path = WEB_DIR / 'template.html'
 STATIC_DIR: Path = WEB_DIR / 'static'
 SECTIONS_SCRIPT: str = 'sections.js'
+ASSET_URL_RE: re.Pattern[str] = re.compile(
+    r'(?P<attr>\b(?:src|href))="(?P<url>[^":?#]+\.(?:css|js|mjs))"')
+VERSION_LENGTH: int = 10
 INDEX: str = 'index'
 PROJECT_CSS_DIR: str = 'static/project'
 LAYOUT_CSS: dict[str, tuple[str, ...]] = {
@@ -175,7 +179,33 @@ def build_project(project: Project, out_dir: Optional[Path] = None, force_pdf: b
         warnings += _write_edition(project, item, rendered, template, out)
     if project.has_home:
         (out / 'index.html').write_text(home_html(project, rendered), encoding='utf-8')
+    version_assets(out)
     return BuildResult(out, rendered, warnings)
+
+
+def version_assets(site: Path) -> None:
+    """Add ``?v=<content hash>`` to every page's links to the site's own scripts and
+    stylesheets, so a browser may keep them (see :mod:`deckbook.serve`) and still fetches a file
+    again once it changes.
+
+    Args:
+        site: The built site.
+    """
+    hashes: dict[Path, str] = {}
+
+    def versioned(match: re.Match[str], page: Path) -> str:
+        target = (page.parent / match['url']).resolve()
+        if target not in hashes:
+            if not target.is_file():
+                return match[0]
+            hashes[target] = hashlib.sha256(target.read_bytes()).hexdigest()[:VERSION_LENGTH]
+        return f'{match["attr"]}="{match["url"]}?v={hashes[target]}"'
+
+    for page in site.rglob('*.html'):
+        text = page.read_text(encoding='utf-8')
+        new = ASSET_URL_RE.sub(lambda m, page=page: versioned(m, page), text)
+        if new != text:
+            page.write_text(new, encoding='utf-8')
 
 
 def render_edition(project: Project, edition: Edition) -> RenderedEdition:
@@ -244,6 +274,8 @@ def home_html(project: Project, rendered: Sequence[RenderedEdition]) -> str:
     return (
         '<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
         '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+        '<meta name="color-scheme" content="light">\n'
+        '<style>html { background: #fbfaf6; }</style>\n'
         f'<title>{html.escape(project.home_title)}</title>\n'
         '<link rel="stylesheet" href="static/vendor/katex/katex.min.css">\n'
         '<link rel="stylesheet" href="static/css/deckbook.css">\n'
