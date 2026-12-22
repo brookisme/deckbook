@@ -37,6 +37,7 @@ from typing import Optional, Sequence
 
 from deckbook import __version__
 from deckbook.config import CONFIG_NAME, SLUG_RE, ConfigError, load_project
+from deckbook.pagelist import legacy_lists, lists_yaml
 from deckbook.render import slugify
 
 
@@ -190,7 +191,7 @@ def ingest(source: str, name: str, config: Path = Path(CONFIG_NAME), layout: str
         document = ingest_latex.convert(unpacked, work / 'out')
         report = write_document(document, project.content, name, force, layout)
     report.edition_added = add_edition(config_path, name, layout, document.title or name,
-                                       source)
+                                       source, lists_yaml(*legacy_lists(folder)))
     if report.edition_added and len(project.editions) == 1 and not _has_path(config_path):
         report.notes.append(f'{project.editions[0].id} now builds into its own folder '
                             f'({project.editions[0].id}/); give it "path: \'\'" to keep it at '
@@ -367,7 +368,8 @@ def write_document(document: Document, content: Path, name: str, force: bool,
     return report
 
 
-def add_edition(config: Path, name: str, layout: str, title: str, source: str) -> bool:
+def add_edition(config: Path, name: str, layout: str, title: str, source: str,
+                lists: Sequence[str] = ()) -> bool:
     """Add an edition to ``deckbook.yaml`` as text, keeping its comments and layout.
 
     Args:
@@ -376,6 +378,7 @@ def add_edition(config: Path, name: str, layout: str, title: str, source: str) -
         layout: Its layout.
         title: The paper's title (the edition's title and, shortened, its label).
         source: Where it came from (written in a comment).
+        lists: Its ``pages:`` / ``appendix:`` lines (see :func:`deckbook.pagelist.lists_yaml`).
 
     Returns:
         ``False`` if the config already has an edition with that id.
@@ -390,7 +393,7 @@ def add_edition(config: Path, name: str, layout: str, title: str, source: str) -
     entry = [f'- id: {name}', f'  title: {json.dumps(title, ensure_ascii=False)}',
              f'  label: {json.dumps(label, ensure_ascii=False)}', f'  layout: {layout}',
              f'  # ingested from {source.replace(chr(10), " ")}, for personal reading: do not',
-             "  # publish it unless the paper's licence allows"]
+             "  # publish it unless the paper's licence allows"] + [f'  {line}' for line in lists]
     if start is None:
         block = ['editions:'] + ['  ' + line for line in entry]
         new = text.rstrip('\n') + '\n\n' + '\n'.join(block) + '\n'
