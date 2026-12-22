@@ -11,7 +11,8 @@ from typing import Any
 
 import pytest
 
-from deckbook.config import FEATURES, ConfigError, load_project, parse_project, slugify
+from deckbook.config import (FEATURES, ConfigError, PageSpec, PartSpec, load_project,
+                             parse_project, slugify)
 
 
 #
@@ -148,3 +149,38 @@ def test_load_project_errors(tmp_path: Path) -> None:
 def test_slugify() -> None:
     assert slugify('Gaussian Processes, Slowly!') == 'gaussian-processes-slowly'
     assert slugify('***') == ''
+
+
+def test_page_lists(tmp_path: Path) -> None:
+    project = parse_project({'title': 'T', 'editions': [{
+        'id': 'e', 'pages': ['a.md', {'path': 'sub/b.md', 'label': 7}, {'path': 'c.md',
+                                                                       'label': None}],
+        'appendix': [{'path': 'f.md', 'pages': ['g.md']}, {'label': 'Z', 'title': 'More',
+                                                           'pages': ['h.md']}, 'i.md']}]},
+        tmp_path)
+    edition = project.editions[0]
+    assert edition.listed
+    assert edition.pages == (PageSpec('a.md'), PageSpec('sub/b.md', '7'), PageSpec('c.md', ''))
+    assert edition.appendix == (PartSpec('f.md', pages=(PageSpec('g.md'),)),
+                                PartSpec('', 'Z', 'More', (PageSpec('h.md'),)), PartSpec('i.md'))
+    one = parse_project({'title': 'T', 'editions': [{'id': 'e', 'appendix': {'path': 'f.md'}}]},
+                        tmp_path)
+    assert one.editions[0].appendix == (PartSpec('f.md'),) and one.editions[0].pages == ()
+
+
+@pytest.mark.parametrize('edition, message', [
+    ({'pages': 'a.md'}, 'expected a list'),
+    ({'pages': ['a.txt']}, 'expected a .md file'),
+    ({'pages': ['../a.md']}, 'inside content'),
+    ({'pages': ['/a.md']}, 'inside content'),
+    ({'pages': ['index.md']}, 'title page'),
+    ({'pages': [{'label': '1'}]}, 'needs a path'),
+    ({'pages': [{'path': 'a.md', 'colour': 'red'}]}, 'colour'),
+    ({'pages': [{'path': 'a.md', 'label': 'a b'}]}, 'label'),
+    ({'appendix': [{'title': 'x'}]}, 'path .*pages, or both'),
+    ({'appendix': 'a.md'}, 'a part'),
+    ({'layout': 'pdf', 'source': 'x.pdf', 'pages': ['a.md']}, "PDF's"),
+])
+def test_page_list_errors(tmp_path: Path, edition: dict, message: str) -> None:
+    with pytest.raises(ConfigError, match=message):
+        parse_project({'title': 'T', 'editions': [{'id': 'e', **edition}]}, tmp_path)
