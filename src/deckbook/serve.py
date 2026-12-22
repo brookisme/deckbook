@@ -70,6 +70,11 @@ SETTINGS_PATH: str = '/api/settings'
 LOGIN_PATH: str = '/login'
 LOGOUT_PATH: str = '/logout'
 HEALTH_PATH: str = '/healthz'
+NO_STORE: str = 'no-store'
+REVALIDATE: str = 'no-cache'
+VERSIONED_MAX_AGE: int = 365 * 24 * 3600
+VENDOR_PREFIX: str = '/static/vendor/'
+VENDOR_MAX_AGE: int = 24 * 3600
 MAX_BODY_BYTES: int = 2_000_000
 MAX_NOTES_BYTES: int = 5_000_000
 MAX_SETTINGS_BYTES: int = 100_000
@@ -309,9 +314,16 @@ class _Handler(SimpleHTTPRequestHandler):
         self._handle('DELETE')
 
     def end_headers(self) -> None:
-        """Turn off caching so rebuilt pages show up on reload."""
-        self.send_header('Cache-Control', 'no-store')
+        """Pages, the API and errors are never cached, so rebuilt pages show up on reload; files
+        are cached as :meth:`_file_cache` says."""
+        self.send_header('Cache-Control', getattr(self, '_cache_control', NO_STORE))
         super().end_headers()
+
+    def send_error(self, code: int, message: Optional[str] = None,
+                   explain: Optional[str] = None) -> None:
+        """Errors are never cached (a missing file may appear with the next build)."""
+        self._cache_control = NO_STORE
+        super().send_error(code, message, explain)
 
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
         """Log only API calls, logins and errors, to keep the console readable."""
@@ -329,6 +341,7 @@ class _Handler(SimpleHTTPRequestHandler):
         return self.server.auth  # type: ignore[attr-defined]
 
     def _handle(self, method: str) -> None:
+        self._cache_control = NO_STORE  # one handler serves every request of a connection
         path = urlsplit(self.path).path
         if path == HEALTH_PATH:
             self._send_bytes(HTTPStatus.OK, b'ok', 'text/plain; charset=utf-8', method)
@@ -374,10 +387,31 @@ class _Handler(SimpleHTTPRequestHandler):
             if page is not None:
                 self._send_page(page, session, method)
                 return
+        if self._html_file() is None and not Path(self.translate_path(self.path)).is_dir():
+            self._cache_control = self._file_cache()
         if method == 'HEAD':
             super().do_HEAD()
         else:
             super().do_GET()
+
+    def _file_cache(self) -> str:
+        """``Cache-Control`` for a file that is not a page.
+
+        - ``?v=`` (the build's content hash on scripts and stylesheets): kept for a year, since
+          a changed file gets a new URL;
+        - deckbook's bundled libraries (``static/vendor/``): kept for a day;
+        - anything else (figures, PDFs): kept, but checked with the server before each use
+          (an unchanged file costs a short 304).
+
+        Files behind a login are ``private`` (kept by the reader's browser only).
+        """
+        parts = urlsplit(self.path)
+        scope = 'private' if self.auth.enabled else 'public'
+        if 'v' in parse_qs(parts.query):
+            return f'{scope}, max-age={VERSIONED_MAX_AGE}, immutable'
+        if parts.path.startswith(VENDOR_PREFIX):
+            return f'{scope}, max-age={VENDOR_MAX_AGE}'
+        return f'{scope}, {REVALIDATE}'
 
     def _html_file(self) -> Optional[Path]:
         """The HTML file a request maps to, or ``None`` (not HTML, missing, or a redirect)."""
