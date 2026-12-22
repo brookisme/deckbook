@@ -17,6 +17,8 @@ from deckbook.cli import main
 from deckbook.config import ConfigError, Project, load_project, parse_project
 from deckbook.pdf import PdfError, ensure_pdf
 
+from conftest import add_lists
+
 
 #
 # CONSTANTS
@@ -57,6 +59,7 @@ def project(tmp_path: Path) -> Project:
         path = root / 'content' / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
+    add_lists(root)
     return load_project(root)
 
 
