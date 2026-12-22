@@ -16,7 +16,8 @@ In a paper source:
   ``fig-map``, ``tab-targets``), to the subsection's heading, or to the page.
 
 Subsections (``##``) are numbered ``<page>.<n>`` on numbered pages. Figures and tables are
-numbered through the main text (1, 2, …) and separately through the appendix (A.1, A.2, …).
+numbered through the main text (1, 2, …) and separately through each appendix part (A.1,
+A.2, …; B.1, …).
 
 License: BSD 3-Clause
 """
@@ -72,15 +73,23 @@ class PageSource:
 
     Attributes:
         stem: The page id, for messages.
-        label: Its section label (``'4'``, ``'A.1'``, ``'A'`` for the appendix divider, ``''``
-            for the title page).
+        label: Its section label (``'4'``, ``'A.1'``, ``'A'`` for an appendix part's front page,
+            ``''`` for the title page or an unnumbered page).
         numbered: Whether its title and subsections carry numbers.
         text: Its markdown source.
+        appendix: Whether it is in the appendix (figures and tables there are numbered
+            ``<part>.1``, ``<part>.2``…, and references to it say "Appendix").
+        divider: Whether it is a part's front page with subsections (its ``##`` headings get no
+            numbers).
+        part: Its appendix part's label.
     """
     stem: str
     label: str
     numbered: bool
     text: str
+    appendix: bool = False
+    divider: bool = False
+    part: str = ''
 
 
 def strip_label(text: str) -> str:
@@ -140,8 +149,8 @@ def _number_page(page: PageSource, counters: dict[str, int],
                  refs: dict[str, tuple[str, str]], problems: list[str],
                  slug: Optional[Callable[[str], str]], where: str) -> NumberedPage:
     """Number one page; labels found go into ``refs`` and counters carry on across pages."""
-    appendix = page.label.startswith(APPENDIX_PREFIX)
-    section_ok = page.numbered and bool(page.label) and page.label != APPENDIX_PREFIX
+    appendix = (page.part or APPENDIX_PREFIX) if page.appendix else ''
+    section_ok = page.numbered and bool(page.label) and not page.divider
     result = NumberedPage('')
     out: list[str] = []
     subsection = 0
@@ -165,7 +174,8 @@ def _number_page(page: PageSource, counters: dict[str, int],
                 result.sections.append(number)
             title = strip_label(line).lstrip('#').strip()
             fragment = slug(title) if slug and len(heading['hashes']) == 2 else ''
-            _add_ref(refs, key, _section_ref(number), _target(page.stem, fragment),
+            _add_ref(refs, key, _section_ref(number, bool(appendix)),
+                     _target(page.stem, fragment),
                      stem, problems)
             out.append(strip_label(line))
         elif FIGURE_LINE_RE.match(line):
@@ -190,11 +200,12 @@ def _number_page(page: PageSource, counters: dict[str, int],
     return result
 
 
-def _next(counters: dict[str, int], kind: str, appendix: bool) -> str:
-    """The next figure or table number: ``'3'`` in the main text, ``'A.1'`` in the appendix."""
-    name = f'appendix {kind}' if appendix else kind
-    counters[name] += 1
-    return f'{APPENDIX_PREFIX}.{counters[name]}' if appendix else str(counters[name])
+def _next(counters: dict[str, int], kind: str, appendix: str) -> str:
+    """The next figure or table number: ``'3'`` in the main text, ``'B.1'`` in appendix part
+    ``B`` (``appendix``: the part's label, ``''`` in the main text)."""
+    name = f'appendix {appendix} {kind}' if appendix else kind
+    counters[name] = counters.get(name, 0) + 1
+    return f'{appendix}.{counters[name]}' if appendix else str(counters[name])
 
 
 def _padded(out: list[str], line: str) -> list[str]:
@@ -202,10 +213,10 @@ def _padded(out: list[str], line: str) -> list[str]:
     return [line] if not out or not out[-1].strip() else ['', line]
 
 
-def _section_ref(number: str) -> str:
+def _section_ref(number: str, appendix: bool) -> str:
     if not number:
         return ''
-    word = 'Appendix' if number.startswith(APPENDIX_PREFIX) else 'Section'
+    word = 'Appendix' if appendix else 'Section'
     return f'{word} {number}'
 
 
