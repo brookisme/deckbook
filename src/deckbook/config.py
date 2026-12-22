@@ -86,7 +86,10 @@ TOP_KEYS: frozenset[str] = frozenset({
 EDITION_KEYS: frozenset[str] = frozenset({
     'id', 'title', 'label', 'description', 'source', 'path', 'layout', 'group', 'features',
     'toc_groups', 'toc_depth', 'kicker', 'appendix_kicker', 'appendix_prefix', 'intro',
-    'notebooks', 'pdf', 'pdf_name'})
+    'notebooks', 'pdf', 'pdf_name', 'pages', 'appendix'})
+PAGE_KEYS: frozenset[str] = frozenset({'path', 'label'})
+PART_KEYS: frozenset[str] = frozenset({'path', 'label', 'title', 'pages'})
+LABEL_RE: re.Pattern[str] = re.compile(r'^[A-Za-z0-9][A-Za-z0-9.\-]*$')
 HOME_KEYS: frozenset[str] = frozenset({'title', 'intro', 'footer'})
 PDF_KEYS: frozenset[str] = frozenset({'engine', 'layout', 'name'})
 SWITCHER_KEYS: frozenset[str] = frozenset({'edition', 'group', 'label'})
@@ -131,6 +134,36 @@ class PdfSpec:
 
 
 @dataclass(frozen=True)
+class PageSpec:
+    """One entry of an edition's ``pages`` (or of an appendix part's ``pages``).
+
+    Attributes:
+        path: The markdown file, relative to the edition's folder (may be in a subfolder).
+        label: The label shown instead of the positional one (``''``: no number); ``None``:
+            the positional label.
+    """
+    path: str
+    label: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class PartSpec:
+    """One part of an edition's ``appendix`` (lettered A, B, C… in order).
+
+    Attributes:
+        path: The part's own front page, relative to the edition's folder (``''``: none; the
+            part starts at its first subsection).
+        label: The letter shown instead of the positional one; ``None``: positional.
+        title: The part's heading in the contents when it has no front page (``''``: none).
+        pages: The part's subsections, labelled ``<letter>.1``, ``<letter>.2``…
+    """
+    path: str = ''
+    label: Optional[str] = None
+    title: str = ''
+    pages: tuple[PageSpec, ...] = ()
+
+
+@dataclass(frozen=True)
 class Edition:
     """One edition of the project: a document built from one folder of the content.
 
@@ -163,6 +196,8 @@ class Edition:
             ``name``).
         pdf_build: How to typeset the edition as a PDF (``pdf: auto`` or a mapping); ``None``:
             not typeset.
+        pages: The main pages, in order, numbered 1, 2, 3… by position.
+        appendix: The appendix parts, in order, lettered A, B, C… by position.
     """
     id: str
     title: str = ''
@@ -183,6 +218,13 @@ class Edition:
     pdf: Optional[Path] = None
     pdf_name: str = ''
     pdf_build: Optional[PdfSpec] = None
+    pages: tuple[PageSpec, ...] = ()
+    appendix: tuple[PartSpec, ...] = ()
+
+    @property
+    def listed(self) -> bool:
+        """Whether the edition lists any page (``pages`` or ``appendix``)."""
+        return bool(self.pages or self.appendix)
 
     def on(self, feature: str) -> bool:
         """Whether a reader feature is on for this edition.
@@ -418,11 +460,12 @@ def _edition(item: Any, index: int, count: int, features: dict[str, bool], root:
         if not source.lower().endswith('.pdf'):
             raise ConfigError(f'{here}.source: a pdf edition\'s source is a .pdf file under '
                               f'content/, got {source!r}')
-        for key in ('group', 'pdf', 'pdf_name'):
+        for key in ('group', 'pdf', 'pdf_name', 'pages', 'appendix'):
             if key in data:
                 raise ConfigError(f'{here}.{key}: not available in a pdf edition'
-                                  + (' (it offers its PDF already)' if key != 'group' else
-                                     ' (its pages cannot be matched with other editions)'))
+                                  + (' (it offers its PDF already)' if key.startswith('pdf')
+                                     else ' (its pages cannot be matched with other editions)'
+                                     if key == 'group' else ' (its pages are the PDF\'s)'))
     notebooks = data.get('notebooks')
     pdf = data.get('pdf')
     pdf_build = _pdf_spec(pdf, root, edition_id, f'{here}.pdf')
@@ -446,7 +489,75 @@ def _edition(item: Any, index: int, count: int, features: dict[str, bool], root:
         notebooks=_path(root, notebooks, f'{here}.notebooks') if notebooks else None,
         pdf=_path(root, pdf, f'{here}.pdf') if pdf else None,
         pdf_name=_text(data, 'pdf_name', here) or (Path(str(pdf)).name if pdf else ''),
-        pdf_build=pdf_build)
+        pdf_build=pdf_build,
+        pages=_page_list(data.get('pages'), f'{here}.pages'),
+        appendix=_appendix(data.get('appendix'), f'{here}.appendix'))
+
+
+def _page_list(value: Any, where: str) -> tuple[PageSpec, ...]:
+    """``pages``: a list of files, or ``{path, label}`` mappings."""
+    if value is None:
+        return ()
+    if not isinstance(value, list):
+        raise ConfigError(f'{where}: expected a list of files (or {{path, label}} entries)')
+    return tuple(_page_spec(item, f'{where}[{i}]') for i, item in enumerate(value))
+
+
+def _page_spec(item: Any, where: str) -> PageSpec:
+    if isinstance(item, str):
+        return PageSpec(_page_path(item, where))
+    data = _mapping(item, where, PAGE_KEYS)
+    if 'path' not in data:
+        raise ConfigError(f'{where}: needs a path')
+    return PageSpec(_page_path(data['path'], f'{where}.path'),
+                    _label(data, where) if 'label' in data else None)
+
+
+def _appendix(value: Any, where: str) -> tuple[PartSpec, ...]:
+    """``appendix``: one part (a mapping), or a list of parts (mappings, or plain files)."""
+    if value is None:
+        return ()
+    items = [value] if isinstance(value, dict) else value
+    if not isinstance(items, list):
+        raise ConfigError(f'{where}: expected a part ({{path, pages, label, title}}) or a list '
+                          'of parts')
+    parts = []
+    for i, item in enumerate(items):
+        here = where if isinstance(value, dict) else f'{where}[{i}]'
+        if isinstance(item, str):
+            parts.append(PartSpec(_page_path(item, here)))
+            continue
+        data = _mapping(item, here, PART_KEYS)
+        if 'path' not in data and not data.get('pages'):
+            raise ConfigError(f'{here}: a part needs a path (its front page), pages, or both')
+        parts.append(PartSpec(
+            _page_path(data['path'], f'{here}.path') if 'path' in data else '',
+            _label(data, here) if 'label' in data else None, _text(data, 'title', here),
+            _page_list(data.get('pages'), f'{here}.pages')))
+    return tuple(parts)
+
+
+def _page_path(value: Any, where: str) -> str:
+    """A page file: relative, inside the content folder, ending in ``.md``."""
+    text = _as_text(value, where).strip()
+    path = Path(text)
+    if not text or path.is_absolute() or '..' in path.parts:
+        raise ConfigError(f'{where}: expected a .md file relative to the edition\'s folder '
+                          f'(inside content/), got {text!r}')
+    if path.suffix != '.md':
+        raise ConfigError(f'{where}: expected a .md file, got {text!r}')
+    if path.stem == 'index' and len(path.parts) == 1:
+        raise ConfigError(f'{where}: index.md is the title page; leave it out of the list')
+    return path.as_posix()
+
+
+def _label(data: dict[str, Any], where: str) -> str:
+    label = data.get('label')
+    label = '' if label is None else str(label).strip()
+    if label and not LABEL_RE.match(label):
+        raise ConfigError(f'{where}.label: use letters, digits, . and - (or \'\' for no '
+                          f'number), got {label!r}')
+    return label
 
 
 def _pdf_spec(value: Any, root: Path, edition_id: str, where: str) -> Optional[PdfSpec]:
