@@ -166,13 +166,20 @@ def test_page_lists(tmp_path: Path) -> None:
     one = parse_project({'title': 'T', 'editions': [{'id': 'e', 'appendix': {'path': 'f.md'}}]},
                         tmp_path)
     assert one.editions[0].appendix == (PartSpec('f.md'),) and one.editions[0].pages == ()
+    rooted = parse_project({'title': 'T', 'editions': [{
+        'id': 'e', 'pages': ['/shared/x.md', '/index.md'],
+        'appendix': {'path': '/more/front.md'}}]}, tmp_path)
+    assert rooted.editions[0].pages == (PageSpec('/shared/x.md'), PageSpec('/index.md'))
+    assert rooted.editions[0].appendix == (PartSpec('/more/front.md'),)
 
 
 @pytest.mark.parametrize('edition, message', [
     ({'pages': 'a.md'}, 'expected a list'),
     ({'pages': ['a.txt']}, 'expected a .md file'),
-    ({'pages': ['../a.md']}, 'inside content'),
-    ({'pages': ['/a.md']}, 'inside content'),
+    ({'pages': ['../a.md']}, r'no \.\.'),
+    ({'pages': ['/x/../a.md']}, r'no \.\.'),
+    ({'pages': ['//a.md']}, 'leading /'),
+    ({'pages': ['/']}, 'leading /'),
     ({'pages': ['index.md']}, 'title page'),
     ({'pages': [{'label': '1'}]}, 'needs a path'),
     ({'pages': [{'path': 'a.md', 'colour': 'red'}]}, 'colour'),
