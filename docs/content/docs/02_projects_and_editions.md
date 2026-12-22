@@ -9,8 +9,8 @@ A project is a folder with a `deckbook.yaml` and a `content/` folder:
 my-talk/
   deckbook.yaml
   content/
-    slides/       index.md, 01_intro.md, 02_results.md, A_methods.md
-    paper/        index.md, 01_introduction.md, …
+    slides/       index.md, intro.md, results.md, methods.md
+    paper/        index.md, introduction.md, …
     shared/       snippets inserted into pages of any edition
     figures/      images, copied to the site as they are
   site/           the built site (made by deckbook build)
@@ -26,6 +26,8 @@ number: a book, a presentation of it, a paper, a short version. Each has its own
   id);
 - **layout**: `book`, `slides` or `paper`, or `pdf` for an existing PDF read and annotated as
   it is (see [PDF edition](10_pdf_edition.html));
+- **pages** and **appendix**: its pages, in order (see
+  [Writing content](03_writing_content.html#pages));
 - **title**, **label** and **features**.
 
 ```yaml
@@ -34,12 +36,16 @@ editions:
     label: Presentation
     layout: slides
     group: talk
+    pages: [intro.md, results.md]
+    appendix: {path: methods.md}
   - id: paper
     layout: paper
     group: talk
+    pages: [introduction.md, methods.md, results.md]
   - id: notes
     label: Lecture notes
     layout: book
+    pages: [start.md]
 ```
 
 ## Layouts
