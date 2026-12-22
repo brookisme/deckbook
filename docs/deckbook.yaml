@@ -24,12 +24,31 @@ editions:
     layout: book
     kicker: 'Part {label}'
     toc_groups: [Guide, Reference]
+    pages:
+      - 01_quick_start.md
+      - 02_projects_and_editions.md
+      - 03_writing_content.md
+      - 04_shared_snippets.md
+      - 05_reader_features.md
+      - 06_configuration.md
+      - 07_serving_and_hosting.md
+      - 08_pdf.md
+      - 09_ingest.md
+      - 10_pdf_edition.md
+    appendix:
+      - path: A_cli.md
+      - path: B_about.md
   - id: example-book
     label: Example book
     description: A short synthetic book, to show the book layout.
     layout: book
     features:
       figure_zoom: true
+    pages:
+      - 01_seeds.md
+      - 02_growth.md
+    appendix:
+      path: A_fitting.md
   - id: example-talk
     label: Example presentation
     description: A short synthetic talk, to show the presentation layout.
@@ -38,6 +57,11 @@ editions:
     features:
       notes: false
       figure_zoom: true
+    pages:
+      - 01_question.md
+      - 02_results.md
+    appendix:
+      path: A_more.md
   - id: example-paper
     label: Example paper
     description: The same talk written up as a paper, with a typeset PDF.
@@ -46,6 +70,11 @@ editions:
     pdf: {engine: typst, name: clover-or-rye.pdf}
     features:
       notes: false
+    pages:
+      - 01_introduction.md
+      - 02_methods.md
+      - 03_results.md
+      - 04_references.md
   - id: example-pdf
     label: Example PDF
     description: The example paper's PDF, annotated in the browser (a pdf edition).
