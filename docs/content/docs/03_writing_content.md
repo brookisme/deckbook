@@ -1,17 +1,49 @@
 # Writing content
-<!-- result: page names, markdown, boxes, columns, maths -->
+<!-- result: page lists, markdown, boxes, columns, maths -->
 
 ## Pages
 
-| File | Becomes |
-|------|---------|
-| `index.md` | the title page (optional; otherwise one is generated from the edition's `intro`) |
-| `01_intro.md` | section or chapter 1 (`00_` is allowed) |
-| `A_methods.md` | appendix A |
-| `A4_3_results.md` | appendix page *A.4.3*, material for section 4.3 |
+Each edition lists its pages in `deckbook.yaml`, in order. Nothing is picked up by file name, so
+drafts and alternative versions can sit next to the pages.
 
-A page's title is its first `#` heading. Other markdown files in the folder are ignored, so
-drafts can sit next to the pages.
+```yaml
+editions:
+  - id: slides
+    layout: slides
+    pages:                            # numbered 1, 2, 3… in this order
+      - intro.md
+      - preview/results.md            # paths are relative to the edition's folder
+      - {path: refs.md, label: ''}    # no number
+    appendix:
+      - path: methods.md              # A: the part's own front page
+        pages:
+          - details.md                # A.1
+          - {path: more.md, label: A.4.3}   # shown as A.4.3; the next page stays A.3
+      - title: Data                   # B: no front page, a plain heading in the contents
+        pages: [sites.md]             # B.1
+```
+
+- **Order** is the list order: the main pages, then each appendix part's front page and its
+  subsections.
+- **Labels** come from position: main pages 1, 2, 3…; appendix parts A, B, C… (`appendix:`
+  can be one part, a mapping, or a list of them); a part's pages `A.1`, `A.2`….
+- **`label`** replaces the label shown and nothing else: the page stays where it is listed and
+  the pages after it keep their positions. On a part it replaces the letter, which its
+  subsections follow. `label: ''` hides the number, like an `<!-- unnumbered -->` line; a hidden
+  page takes no number.
+- **The file name is the page's address**: `results.md` becomes `results.html` wherever it is
+  listed, so moving or relabelling a page keeps its comments, notes and links.
+- A part needs `path`, `pages` or both.
+- `index.md` is the title page (optional; otherwise one is generated from the edition's
+  `intro`).
+
+The build stops if a listed file is missing, two pages have the same file name or label, or a
+path leaves `content/`. It warns about a `.md` file directly in the edition's folder that no list
+names (files in subfolders never warn). Coming from deckbook 0.2, which numbered pages from
+names like `01_intro.md` and `A4_3_results.md`, run `deckbook pages`: it prints the lists that
+keep the old numbers.
+
+A page's title is its first `#` heading.
 
 Comment lines that deckbook reads:
 
@@ -24,7 +56,7 @@ Marker lines that deckbook replaces:
 
 - `{{overview}}` on the title page: a table of the top-level pages and their results, each row
   a link;
-- `{{appendix}}` on an appendix page: a table of the appendix pages under it.
+- `{{appendix}}` on an appendix part's front page: a table of that part's subsections.
 
 ## Markdown
 
