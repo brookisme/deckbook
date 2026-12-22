@@ -64,25 +64,49 @@ existing files.
 my-talk/
   deckbook.yaml
   content/
-    slides/     index.md  01_intro.md  02_results.md  A_methods.md  A4_3_details.md
-    paper/      index.md  01_introduction.md  …
+    slides/     index.md  intro.md  results.md  methods.md  details.md
+    paper/      index.md  introduction.md  …
     shared/     input_groups.md   (snippets, inserted into any page)
     figures/    plot.png          (copied to the site as is)
 ```
 
-| File | Becomes |
-|------|---------|
-| `index.md` | the title page (optional: without it one is generated from the edition's `intro`) |
-| `NN_slug.md` | page `NN`: a chapter or section (`00` allowed) |
-| `X_slug.md` | appendix `X` (a capital letter) |
-| `A4_3_slug.md` | appendix page `A.4.3`, material for section 4.3 |
+Each edition lists its pages in the config; nothing is found by file name.
+
+```yaml
+editions:
+  - id: slides
+    layout: slides
+    pages:                          # numbered 1, 2, 3… in this order
+      - intro.md
+      - internal/results.md         # a path relative to the edition's folder
+      - {path: refs.md, label: ''}  # no number (like <!-- unnumbered -->)
+    appendix:                       # one part (a mapping), or a list of parts: A, B, C…
+      path: methods.md              # the part's own front page (optional)
+      pages:                        # its subsections: A.1, A.2…
+        - details.md
+        - {path: more.md, label: A.4.3}   # shows A.4.3; the next page is still A.3
+```
+
+| Rule | |
+|------|---|
+| order | the list order: main pages, then each appendix part's front page and subsections |
+| labels | by position: main pages 1, 2, 3…; parts A, B, C…; a part's pages `A.1`, `A.2`… |
+| `label` | replaces the label shown, without moving the page or renumbering the rest (on a part, its letter, which its subsections follow) |
+| hidden | `label: ''` or an `<!-- unnumbered -->` line: no number, and the page takes none |
+| address | the file name: `results.md` is `results.html` wherever it is listed, so reordering or relabelling keeps comments and links |
+| parts | each needs `path`, `pages` or both; one without a front page shows its letter (and `title:`, if given) as a plain heading in the contents |
+| checks | a listed file that is missing, two pages with the same file name or label, or a path outside `content/` stop the build; a `.md` file directly in the edition's folder that no list names is a warning (files in subfolders never are) |
+
+`index.md` is the title page (optional: without it one is generated from the edition's `intro`).
+Moving from deckbook 0.2, which numbered pages from names like `01_intro.md` and `A4_3_x.md`:
+`deckbook pages` prints the lists that keep the old numbers, to paste into the config.
 
 A page's title is its first `#` heading. Comment lines deckbook reads:
 `<!-- result: … -->` (the page's key result, shown on the title page),
 `<!-- unnumbered -->`, and `<!-- match: stem, … -->` (its pages in the related editions; the
 older `<!-- slides: … -->` also works). A line `{{overview}}` on a title page becomes a linked
-table of the pages and their results; `{{appendix}}` on an appendix page lists the appendix pages
-under it.
+table of the pages and their results; `{{appendix}}` on a part's front page lists that part's
+subsections.
 
 The markdown is CommonMark with tables, footnotes, heading anchors and maths (`$…$`, `$$…$$`,
 rendered by KaTeX; `\tag{2.3}` gives an equation the id `eq2.3`), plus boxes and columns:
@@ -211,6 +235,8 @@ editions:
                            # {engine: typst, layout: my.typ, name: talk.pdf}, or
                            # the path of a PDF made elsewhere
     pdf_name: paper.pdf    # download name of the PDF (default: its file name)
+    pages: [intro.md, results.md]      # the pages, in order (see Content)
+    appendix: {path: methods.md, pages: [details.md]}   # or a list of parts
   - id: paper
     layout: paper
     group: talk
@@ -354,6 +380,7 @@ API: `GET|POST /api/comments/<page>`, `PATCH|DELETE /api/comments/<page>/<id>` (
 deckbook init [FOLDER] [--title TITLE] [--kind book|talk]
 deckbook build [-c CONFIG] [-o OUT] [--force-pdf] [--require-pdf]
 deckbook pdf [EDITION ...] [-c CONFIG] [--force] [--require-pdf]
+deckbook pages [EDITION ...] [-c CONFIG]
 deckbook ingest SOURCE --name NAME [-c CONFIG] [--layout paper|book|slides] [--force]
 deckbook migrate-comments [-c CONFIG] [--comments-s3 URL] [--dry-run]
 deckbook serve [-c CONFIG] [--host H] [--port P] [--tries N] [--no-rebuild] [--comments-s3 URL]
