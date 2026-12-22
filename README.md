@@ -79,6 +79,7 @@ editions:
     pages:                          # numbered 1, 2, 3… in this order
       - intro.md
       - internal/results.md         # a path relative to the edition's folder
+      - /shared/summary.md          # a leading / starts from content/
       - {path: refs.md, label: ''}  # no number (like <!-- unnumbered -->)
     appendix:                       # one part (a mapping), or a list of parts: A, B, C…
       path: methods.md              # the part's own front page (optional)
@@ -93,9 +94,10 @@ editions:
 | labels | by position: main pages 1, 2, 3…; parts A, B, C…; a part's pages `A.1`, `A.2`… |
 | `label` | replaces the label shown, without moving the page or renumbering the rest (on a part, its letter, which its subsections follow) |
 | hidden | `label: ''` or an `<!-- unnumbered -->` line: no number, and the page takes none |
+| paths | relative to the edition's folder, or from `content/` with a leading `/`; `..` is refused |
 | address | the file name: `results.md` is `results.html` wherever it is listed, so reordering or relabelling keeps comments and links |
 | parts | each needs `path`, `pages` or both; one without a front page shows its letter (and `title:`, if given) as a plain heading in the contents |
-| checks | a listed file that is missing, two pages with the same file name or label, or a path outside `content/` stop the build; a `.md` file directly in the edition's folder that no list names is a warning (files in subfolders never are) |
+| checks | a listed file that is missing, two pages with the same file name or label, or a path with `..` stop the build; a `.md` file directly in the edition's folder that no list names is a warning (files in subfolders never are) |
 
 `index.md` is the title page (optional: without it one is generated from the edition's `intro`).
 Moving from deckbook 0.2, which numbered pages from names like `01_intro.md` and `A4_3_x.md`:
