@@ -6,6 +6,7 @@ License: BSD 3-Clause
 #
 # IMPORTS
 #
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -390,3 +391,17 @@ def test_listed_pages_parts_and_unlisted_warning(tmp_path: Path) -> None:
     front = (site / 'a_front.html').read_text()
     assert '<tr data-href="a_one.html">' in front and 'b_one.html">' not in front.split(
         'class="overview')[1].split('</table>')[0]
+
+
+def test_asset_urls_carry_content_hashes(make_project: Callable[..., Path]) -> None:
+    root = make_project()
+    build_project(load_project(root))
+    page = (root / 'site/slides/01_intro.html').read_text()
+    js = re.search(r'src="\.\./static/js/deckbook\.js\?v=(\w+)"', page)[1]
+    sections = re.search(r'src="sections\.js\?v=(\w+)"', page)[1]
+    assert js == hashlib.sha256((root / 'site/static/js/deckbook.js').read_bytes()).hexdigest()[:10]
+    assert 'href="../static/vendor/katex/katex.min.css?v=' in page
+    (root / 'content/slides/02_more.md').write_text('# More, renamed\n')
+    build_project(load_project(root))
+    page = (root / 'site/slides/01_intro.html').read_text()
+    assert f'deckbook.js?v={js}"' in page and f'sections.js?v={sections}"' not in page
