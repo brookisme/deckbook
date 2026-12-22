@@ -20,6 +20,8 @@ from deckbook.config import ConfigError, load_project, parse_project
 from deckbook.render import Page
 from deckbook.snippets import SnippetError
 
+from conftest import add_lists
+
 
 #
 # PUBLIC
@@ -104,7 +106,8 @@ def test_book_layout_titles_and_sections(tmp_path: Path) -> None:
     (nb / '01_one_extra.ipynb').write_text('{}')
     (nb / '01_onex.ipynb').write_text('{}')
     project = parse_project({'title': 'Book', 'editions': [
-        {'id': 'b', 'source': '.', 'intro': 'Hello *there*.', 'notebooks': 'nb'}]}, tmp_path)
+        {'id': 'b', 'source': '.', 'intro': 'Hello *there*.', 'notebooks': 'nb',
+         'pages': ['01_one.md'], 'appendix': {'path': 'A_app.md'}}]}, tmp_path)
     build_project(project)
     site = tmp_path / 'site'
     one = (site / '01_one.html').read_text()
@@ -128,7 +131,8 @@ def test_pdf_and_css(tmp_path: Path) -> None:
     (tmp_path / 'theme.css').write_text('.x {}')
     (tmp_path / 'out.pdf').write_bytes(b'%PDF')
     project = parse_project({'title': 'T', 'css': ['theme.css'], 'editions': [
-        {'id': 'p', 'source': '.', 'layout': 'paper', 'pdf': 'out.pdf', 'pdf_name': 'x.pdf'}]},
+        {'id': 'p', 'source': '.', 'layout': 'paper', 'pdf': 'out.pdf', 'pdf_name': 'x.pdf',
+         'pages': ['01_a.md']}]},
         tmp_path)
     build_project(project)
     page = (tmp_path / 'site/01_a.html').read_text()
@@ -142,7 +146,8 @@ def test_missing_pdf_is_a_warning(tmp_path: Path) -> None:
     (tmp_path / 'content').mkdir()
     (tmp_path / 'content/01_a.md').write_text('# A\n')
     project = parse_project({'title': 'T', 'editions': [{'id': 'p', 'source': '.',
-                                                          'pdf': 'gone.pdf'}]}, tmp_path)
+                                                          'pdf': 'gone.pdf',
+                                                          'pages': ['01_a.md']}]}, tmp_path)
     result = build_project(project)
     assert 'pdf not found' in result.warnings[0]
     assert 'download-pdf' not in (tmp_path / 'site/01_a.html').read_text()
@@ -152,13 +157,15 @@ def test_missing_pdf_is_a_warning(tmp_path: Path) -> None:
     ({'01_a.md': '# A\n\n[x](02_b.html)\n'}, "e/01_a: link to missing page '02_b.html'"),
     ({'01_a.md': '# A\n\n[x](#nope)\n'}, "e/01_a: link to missing anchor '#nope'"),
     ({'01_a.md': '# A\n\n![x](figures/none.png)\n'}, "missing image 'figures/none.png'"),
-    ({'index.md': '# I\n'}, 'no pages in'),
+    ({'index.md': '# I\n'}, 'no pages listed'),
 ])
 def test_problems_stop_the_build(tmp_path: Path, pages: dict[str, str], message: str) -> None:
     for name, text in pages.items():
         (tmp_path / 'content' / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / 'content' / name).write_text(text)
-    project = parse_project({'title': 'T', 'editions': [{'id': 'e', 'source': '.'}]}, tmp_path)
+    listed = [name for name in pages if name != 'index.md']
+    project = parse_project({'title': 'T', 'editions': [{'id': 'e', 'source': '.',
+                                                         'pages': listed or None}]}, tmp_path)
     with pytest.raises(BuildError, match=message.replace('(', r'\(').replace(')', r'\)')):
         build_project(project)
     assert not (tmp_path / 'site').exists()
@@ -169,15 +176,17 @@ def test_links_into_other_editions_are_not_checked(tmp_path: Path) -> None:
     (tmp_path / 'content/b').mkdir()
     (tmp_path / 'content/a/01_x.md').write_text('# X\n\n[b](b/01_y.html)\n')
     (tmp_path / 'content/b/01_y.md').write_text('# Y\n\n[a](../01_x.html)\n')
-    project = parse_project({'title': 'T', 'editions': [{'id': 'a', 'path': ''}, {'id': 'b'}]},
-                            tmp_path)
+    project = parse_project({'title': 'T', 'editions': [
+        {'id': 'a', 'path': '', 'pages': ['01_x.md']}, {'id': 'b', 'pages': ['01_y.md']}]},
+        tmp_path)
     assert len(build_project(project).editions) == 2
 
 
 def test_missing_snippet_stops_the_build(tmp_path: Path) -> None:
     (tmp_path / 'content').mkdir()
     (tmp_path / 'content/01_a.md').write_text('# A\n[[include: shared/x.md]]\n')
-    project = parse_project({'title': 'T', 'editions': [{'id': 'e', 'source': '.'}]}, tmp_path)
+    project = parse_project({'title': 'T', 'editions': [{'id': 'e', 'source': '.',
+                                                         'pages': ['01_a.md']}]}, tmp_path)
     with pytest.raises(SnippetError, match='01_a.md:2'):
         build_project(project)
 
@@ -186,7 +195,8 @@ def test_refuses_to_build_into_the_content(tmp_path: Path) -> None:
     (tmp_path / 'content').mkdir()
     (tmp_path / 'content/01_a.md').write_text('# A\n')
     project = parse_project({'title': 'T', 'site': 'content/site',
-                             'editions': [{'id': 'e', 'source': '.'}]}, tmp_path)
+                             'editions': [{'id': 'e', 'source': '.', 'pages': ['01_a.md']}]},
+                            tmp_path)
     with pytest.raises(BuildError, match='refusing'):
         build_project(project)
 
@@ -202,7 +212,7 @@ def test_names_and_kickers() -> None:
                                                                       'slides'}]}, Path('/x'))
     book, slides = project.editions
     chapter = Page('03_x', '3', 'Three', Path('a'))
-    appendix = Page('B_y', 'B', 'Bee', Path('b'))
+    appendix = Page('B_y', 'B', 'Bee', Path('b'), in_appendix=True)
     unnumbered = Page('09_z', '9', 'Refs', Path('c'), numbered=False)
     assert page_name(chapter, book) == '3. Three' and page_name(appendix, book) == 'App. B. Bee'
     assert page_name(unnumbered, book) == 'Refs' and page_name(appendix, slides) == 'B. Bee'
@@ -236,7 +246,7 @@ def test_pdf_edition_build(tmp_path: Path) -> None:
     (tmp_path / 'content/book/01_a.md').write_text('# A\n')
     make_pdf(tmp_path / 'content/papers/smith 2020.pdf')
     project = parse_project({'title': 'T', 'features': {'print': True}, 'editions': [
-        {'id': 'book', 'source': 'book', 'path': ''},
+        {'id': 'book', 'source': 'book', 'path': '', 'pages': ['01_a.md']},
         {'id': 'reading', 'layout': 'pdf', 'source': 'papers/smith 2020.pdf'}]}, tmp_path)
     result = build_project(project)
     assert 'reading (pdf): 3 PDF pages' in result.summary()
@@ -303,7 +313,9 @@ def switcher_project(tmp_path: Path, switcher: object) -> Path:
             {'id': 'docs', 'path': '', 'label': 'Documentation'},
             {'id': 'book', 'label': 'A book'},
             {'id': 'talk', 'label': 'Talk', 'layout': 'slides', 'group': 'pres'},
-            {'id': 'paper', 'label': 'Paper', 'layout': 'paper', 'group': 'pres'}]}))
+            {'id': 'paper', 'label': 'Paper', 'layout': 'paper', 'group': 'pres'}]},
+        sort_keys=False))
+    add_lists(root)
     return root
 
 
@@ -349,3 +361,32 @@ def test_switcher_renders(tmp_path: Path) -> None:
     build_project(load_project(root))
     assert 'project-switch' not in (root / 'site/01_a.html').read_text()  # docs not listed
     assert 'project-switch' in (root / 'site/book/01_a.html').read_text()
+
+
+def test_listed_pages_parts_and_unlisted_warning(tmp_path: Path) -> None:
+    content = tmp_path / 'content'
+    for name, text in {
+            'gp.md': '# GP\n', 'internal/gp.md': '# GP preview\n', 'intro.md': '# Intro\n',
+            'stray.md': '# Stray\n', 'a_front.md': '# Front\n\n{{appendix}}\n',
+            'a_one.md': '# One\n\n![P.](figures/p.png){#fig:p}\n*Cap.*\n\nSee @fig:q.\n',
+            'b_one.md': '# B one\n\n![Q.](figures/q.png){#fig:q}\n*Cap.*\n',
+            'figures/p.png': '', 'figures/q.png': ''}.items():
+        (content / name).parent.mkdir(parents=True, exist_ok=True)
+        (content / name).write_text(text)
+    project = parse_project({'title': 'T', 'editions': [{
+        'id': 'p', 'source': '.', 'layout': 'paper',
+        'pages': ['internal/gp.md', 'intro.md'],
+        'appendix': [{'path': 'a_front.md', 'pages': ['a_one.md']},
+                     {'title': 'More', 'pages': ['b_one.md']}]}]}, tmp_path)
+    result = build_project(project)
+    # gp.md is in the folder but not listed; internal/gp.md is listed from a subfolder
+    assert [w.split(':')[1].split()[0] for w in result.warnings] == ['gp.md', 'stray.md']
+    site = tmp_path / 'site'
+    assert 'GP preview' in (site / 'gp.html').read_text() and not (site / 'stray.html').exists()
+    intro = (site / 'intro.html').read_text()
+    assert '<li class="toc-part"><span class="toc-num">B</span> More</li>' in intro
+    one = (site / 'a_one.html').read_text()
+    assert 'Fig. A.1.' in one and '>Fig. B.1</a>' in one
+    front = (site / 'a_front.html').read_text()
+    assert '<tr data-href="a_one.html">' in front and 'b_one.html">' not in front.split(
+        'class="overview')[1].split('</table>')[0]
