@@ -6,6 +6,8 @@ The ``deckbook`` command::
     deckbook init [FOLDER] [--title T] [--kind book|talk]   start a project
     deckbook build [-c deckbook.yaml] [-o site] [--force-pdf] [--require-pdf]   build the site
     deckbook pdf [EDITION ...] [-c deckbook.yaml] [--force] [--require-pdf]      typeset PDFs
+    deckbook pages [EDITION ...] [-c deckbook.yaml]           print pages:/appendix: lists for
+                                                              the NN_/A_ files there now
     deckbook ingest SOURCE --name NAME [-c deckbook.yaml] [--layout paper] [--force]
                                                               a paper as a new edition
     deckbook migrate-comments [-c deckbook.yaml] [--comments-s3 URL] [--dry-run]
@@ -27,6 +29,7 @@ from deckbook.auth import Auth, load_auth
 from deckbook.build import BuildError, build_project
 from deckbook.config import CONFIG_NAME, ConfigError, Project, load_project
 from deckbook.ingest import IngestError, ingest
+from deckbook.pagelist import project_lists_text
 from deckbook.pdf import PdfError, ensure_pdf
 from deckbook.scaffold import KINDS, init_project
 from deckbook.snippets import SnippetError
@@ -69,6 +72,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     build.add_argument('--force-pdf', action='store_true',
                        help='typeset the PDFs (pdf: auto) even if their inputs did not change')
     _add_require(build)
+    pages_cmd = commands.add_parser(
+        'pages', help='print the pages:/appendix: lists for the NN_*.md and A*_*.md files the '
+                      'editions hold now (to paste into the config)')
+    _add_config(pages_cmd)
+    pages_cmd.add_argument('editions', nargs='*', metavar='EDITION',
+                           help='edition ids (default: every edition with pages)')
     pdf_cmd = commands.add_parser('pdf', help='typeset the PDFs of editions with pdf: auto')
     _add_config(pdf_cmd)
     pdf_cmd.add_argument('editions', nargs='*', metavar='EDITION',
@@ -112,6 +121,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if args.command == 'ingest':
             report = ingest(args.source, args.name, args.config, args.layout, args.force)
             print(report.text())
+            return 0
+        if args.command == 'pages':
+            print(project_lists_text(load_project(args.config), args.editions or None), end='')
             return 0
         if args.command == 'pdf':
             return _pdf(args.config, args.editions, args.force, args.require_pdf)
