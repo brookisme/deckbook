@@ -347,6 +347,13 @@ a `layout: pdf` edition.
 `deckbook serve` builds, serves, rebuilds before a page whenever the content or config changed
 (a failed build shows its error in the browser), and saves comments, notes and settings to files.
 
+Pages and the API are never cached. Scripts and stylesheets are linked with `?v=<content
+hash>` by the build, so browsers keep them for a year and fetch a file again only when it changes;
+deckbook's bundled libraries are kept for a day; other files (figures, PDFs) are checked with the
+server before each use. Moving between pages keeps the old page on screen until the next is
+ready, with a short fade, in browsers with cross-document view transitions (Chrome, Edge, Safari
+18+, Vivaldi).
+
 To let others read and comment, mark editions `password: true` and set two passwords, in
 `auth.yaml` or the environment (`DECKBOOK_VIEW_PASSWORD`, `DECKBOOK_COMMENT_PASSWORD`,
 `DECKBOOK_SESSION_SECRET`; `DECKBOOK_AUTH_FILE` points at another file):
