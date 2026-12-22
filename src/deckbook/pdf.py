@@ -167,14 +167,14 @@ def edition_markdown(project: Project, edition: Edition) -> tuple[str, str]:
         ValueError: If a page has no title, or a paper label is repeated or unknown.
     """
     folder = project.source_dir(edition)
-    pages = render.discover_pages(folder, project.content)
+    pages = render.edition_pages(project, edition)
     index_path = folder / 'index.md'
     index_text = read_markdown(index_path, project.content) if index_path.is_file() else ''
     title = edition.title or render.title_of(index_text) or project.title
     if edition.layout == 'paper':
         found, problems = numbering.number_pages(
             [PageSource('index', '', False, index_text)] +
-            [PageSource(p.stem, p.shown_label, p.numbered, p.text) for p in pages],
+            [render.page_source(p) for p in pages],
             slug=render.slugify, where=edition.id)
         if problems:
             raise ValueError('\n  '.join(['broken labels:', *problems]))
@@ -182,12 +182,13 @@ def edition_markdown(project: Project, edition: Edition) -> tuple[str, str]:
         found = [NumberedPage(index_text)] + [NumberedPage(p.text) for p in pages]
     writer = _Writer(project, {p.stem for p in pages})
     parts = [writer.front_matter(found[0].text, pages)] if index_text else []
-    appendix = _overview_table([p for p in pages if p.appendix and not p.top_level],
-                               ('Page', 'Contents'))
     for page, numbers in zip(pages, found[1:]):
         label = page.shown_label
         body = writer.page(numbers.text, page.stem, label, numbers)
-        parts.append(body.replace('{{appendix}}', appendix))
+        if '{{appendix}}' in body:
+            body = body.replace('{{appendix}}', _overview_table(
+                render.appendix_contents(pages, page), ('Page', 'Contents')))
+        parts.append(body)
     return title, '\n\n'.join(p for p in parts if p.strip()) + '\n'
 
 
@@ -284,7 +285,7 @@ def fingerprint(project: Project, edition: Edition) -> str:
     texts: list[tuple[str, str]] = []
     if (folder / 'index.md').is_file():
         texts.append(('index', read_markdown(folder / 'index.md', project.content)))
-    texts += [(p.stem, p.text) for p in render.discover_pages(folder, project.content)]
+    texts += [(p.stem, p.text) for p in render.edition_pages(project, edition)]
     for stem, text in texts:
         add(f'page:{stem}', text.encode())
         for match in IMAGE_RE.finditer(text):
