@@ -61,6 +61,18 @@ def test_list_pages_parts(tmp_path: Path) -> None:
     assert render.unlisted_files(tmp_path, pages) == ['stray.md']
 
 
+def test_list_pages_from_the_content_root(tmp_path: Path) -> None:
+    content = tmp_path / 'content'
+    write(content, 'talk/intro.md talk/stray.md shared/gp.md')
+    pages = render.list_pages(content / 'talk', content,
+                              [PageSpec('intro.md'), PageSpec('/shared/gp.md')])
+    assert [(p.stem, p.label, p.source) for p in pages] == [
+        ('intro', '1', content / 'talk/intro.md'), ('gp', '2', content / 'shared/gp.md')]
+    assert render.unlisted_files(content / 'talk', pages) == ['stray.md']
+    with pytest.raises(FileNotFoundError, match='content/shared/nope.md'):
+        render.list_pages(content / 'talk', content, [PageSpec('/shared/nope.md')])
+
+
 def test_list_pages_errors(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError):
         render.list_pages(tmp_path / 'missing', tmp_path, [PageSpec('a.md')])
