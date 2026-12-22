@@ -8,10 +8,14 @@ License: BSD 3-Clause
 #
 # IMPORTS
 #
+import re
 from pathlib import Path
 from typing import Callable
 
 import pytest
+
+from deckbook.config import load_project
+from deckbook.pagelist import legacy_lists, lists_yaml
 
 
 #
@@ -56,15 +60,39 @@ PAGES: dict[str, str] = {
 #
 # PUBLIC
 #
-def write_project(root: Path, config: str, pages: dict[str, str]) -> Path:
-    """Write a config and content files; return the project folder."""
+def write_project(root: Path, config: str, pages: dict[str, str], lists: bool = True) -> Path:
+    """Write a config and content files; return the project folder.
+
+    With ``lists``, each edition without ``pages:``/``appendix:`` gets the lists for its
+    ``NN_``/``A_`` files (see :func:`add_lists`).
+    """
     root.mkdir(parents=True, exist_ok=True)
     (root / 'deckbook.yaml').write_text(config, encoding='utf-8')
     for name, text in pages.items():
         path = root / 'content' / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding='utf-8')
+    if lists:
+        add_lists(root)
     return root
+
+
+def add_lists(root: Path) -> None:
+    """Write ``pages:``/``appendix:`` lists under each listless edition's ``- id:`` line, for
+    the files its folder holds (the config's other text is kept)."""
+    config = root / 'deckbook.yaml'
+    project = load_project(config)
+    text = config.read_text(encoding='utf-8')
+    for edition in project.editions:
+        folder = project.source_dir(edition)
+        if edition.layout == 'pdf' or edition.listed or not folder.is_dir():
+            continue
+        found = re.search(rf'^(?P<lead>\s*)- id: {re.escape(edition.id)}\n', text, re.M)
+        assert found, f'no "- id: {edition.id}" line'
+        lines = lists_yaml(*legacy_lists(folder), indent=found['lead'] + '  ')
+        if lines:
+            text = text[:found.end()] + '\n'.join(lines) + '\n' + text[found.end():]
+    config.write_text(text, encoding='utf-8')
 
 
 @pytest.fixture
