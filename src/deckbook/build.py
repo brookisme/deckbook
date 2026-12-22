@@ -7,8 +7,8 @@ at the root, the reader's static files, and the project's assets.
 The site, for a book at the root and a presentation/paper pair below it::
 
     site/
-      index.html, 01_intro.html, …, sections.js     (an edition at the root)
-      slides/index.html, slides/01_intro.html, …     (an edition with path: slides)
+      index.html, intro.html, …, sections.js        (an edition at the root)
+      slides/index.html, slides/intro.html, …        (an edition with path: slides)
       paper/…, paper/paper.pdf
       figures/…                                       (assets, copied from content/)
       static/{css,js,vendor}/…, static/project/…     (the reader, and the project's css)
@@ -77,6 +77,7 @@ class RenderedEdition:
         pages: Its pages, rendered, in reading order.
         index_html: Its title page's article (from ``index.md``, or generated).
         problems: Broken links, missing images and bad labels found.
+        warnings: Markdown files in its folder that its lists leave out (not built).
         switch: For each page stem (and ``index``), the matching stem in every other edition of
             its group: ``{stem: {edition id: stem}}``.
         pdf: The PDF to offer (an existing file, or the typeset one in the cache), or ``None``.
@@ -89,6 +90,7 @@ class RenderedEdition:
     pages: list[Page]
     index_html: str
     problems: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
     switch: dict[str, dict[str, str]] = field(default_factory=dict)
     pdf: Optional[Path] = None
     pdf_name: str = ''
@@ -146,7 +148,7 @@ def build_project(project: Project, out_dir: Optional[Path] = None, force_pdf: b
     """
     out = Path(out_dir or project.site)
     rendered = [render_edition(project, e) for e in project.editions]
-    warnings = _link_editions(project, rendered)
+    warnings = [w for r in rendered for w in r.warnings] + _link_editions(project, rendered)
     problems = [p for r in rendered for p in r.problems]
     if problems:
         raise BuildError('broken links, labels or figures:\n  ' + '\n  '.join(problems))
@@ -193,10 +195,9 @@ def render_edition(project: Project, edition: Edition) -> RenderedEdition:
     if edition.layout == 'pdf':
         return _render_pdf_edition(project, edition)
     folder = project.source_dir(edition)
-    pages = render.discover_pages(folder, project.content)
-    if not pages:
-        raise BuildError(f'{edition.id}: no pages in {folder} (name them like 01_intro.md, '
-                         'A_details.md)')
+    if not edition.listed:
+        raise BuildError(render.no_pages_message(edition))
+    pages = render.edition_pages(project, edition)
     index_path = folder / 'index.md'
     index_text = read_markdown(index_path, project.content) if index_path.is_file() else ''
     title = edition.title or render.title_of(index_text) or project.title
@@ -211,7 +212,9 @@ def render_edition(project: Project, edition: Edition) -> RenderedEdition:
     found = checks.check_links(bodies, skip) + checks.check_images(bodies, project.content,
                                                                   edition.root)
     problems += [f'{edition.id}/{problem}' for problem in found]
-    return RenderedEdition(edition, title, pages, index_html, problems)
+    unlisted = [f'{edition.id}: {name} is in {folder.name}/ but not listed in pages: or '
+                'appendix: (not built)' for name in render.unlisted_files(folder, pages)]
+    return RenderedEdition(edition, title, pages, index_html, problems, unlisted)
 
 
 def home_html(project: Project, rendered: Sequence[RenderedEdition]) -> str:
@@ -659,6 +662,10 @@ def _sidebar_html(item: RenderedEdition, current: Optional[Page]) -> str:
             in_appendix = True
             parts += ['</ol>', f'<div class="toc-group">{html.escape(appendix_group)}</div>',
                       '<ol class="toc-list">']
+        if page.part_heading[0] or page.part_heading[1]:
+            label, title = page.part_heading
+            parts.append(f'<li class="toc-part"><span class="toc-num">{html.escape(label)}'
+                         f'</span> {render.title_html(title)}</li>')
         is_current = current is not None and page.stem == current.stem
         cls = ' class="current"' if is_current else ''
         parts.append(f'<li{cls}><a href="{page.filename}"><span class="toc-num">'
@@ -714,13 +721,18 @@ def _generated_index(edition: Edition, title: str, pages: Sequence[Page],
     if edition.intro:
         parts.append(md.render(edition.intro))
     groups = ((edition.toc_groups[0], [p for p in pages if not p.appendix]),
-              (edition.toc_groups[1], [p for p in pages if p.appendix and p.top_level]))
+              (edition.toc_groups[1], [p for p in pages if p.appendix and
+                                       (p.top_level or p.part_heading != ('', ''))]))
     for heading, group in groups:
         if not group:
             continue
         parts.append(f'<h2>{html.escape(heading)}</h2><ol class="index-list">')
-        parts += [f'<li><a href="{p.filename}"><span class="toc-num">{html.escape(p.shown_label)}'
-                  f'</span> {render.title_html(p.title)}</a></li>' for p in group]
+        for p in group:
+            # a part with no front page is entered through its first subsection
+            label, title = (p.part_heading if not p.top_level and p.part_heading[1]
+                            else (p.shown_label, p.title))
+            parts.append(f'<li><a href="{p.filename}"><span class="toc-num">'
+                         f'{html.escape(label)}</span> {render.title_html(title)}</a></li>')
         parts.append('</ol>')
     return '\n'.join(parts)
 
