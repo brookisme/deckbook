@@ -138,7 +138,8 @@ class PageSpec:
     """One entry of an edition's ``pages`` (or of an appendix part's ``pages``).
 
     Attributes:
-        path: The markdown file, relative to the edition's folder (may be in a subfolder).
+        path: The markdown file, relative to the edition's folder (may be in a subfolder), or,
+            with a leading ``/``, to the content folder.
         label: The label shown instead of the positional one (``''``: no number); ``None``:
             the positional label.
     """
@@ -151,8 +152,8 @@ class PartSpec:
     """One part of an edition's ``appendix`` (lettered A, B, C… in order).
 
     Attributes:
-        path: The part's own front page, relative to the edition's folder (``''``: none; the
-            part starts at its first subsection).
+        path: The part's own front page, like :attr:`PageSpec.path` (``''``: none; the part
+            starts at its first subsection).
         label: The letter shown instead of the positional one; ``None``: positional.
         title: The part's heading in the contents when it has no front page (``''``: none).
         pages: The part's subsections, labelled ``<letter>.1``, ``<letter>.2``…
@@ -538,17 +539,20 @@ def _appendix(value: Any, where: str) -> tuple[PartSpec, ...]:
 
 
 def _page_path(value: Any, where: str) -> str:
-    """A page file: relative, inside the content folder, ending in ``.md``."""
+    """A page file ending in ``.md``: relative to the edition's folder, or, with a leading ``/``,
+    to the content folder (``/shared/intro.md``); ``..`` is refused, so it stays inside
+    ``content/``."""
     text = _as_text(value, where).strip()
-    path = Path(text)
-    if not text or path.is_absolute() or '..' in path.parts:
-        raise ConfigError(f'{where}: expected a .md file relative to the edition\'s folder '
-                          f'(inside content/), got {text!r}')
+    rooted = text.startswith('/')
+    path = Path(text.lstrip('/'))
+    if not path.parts or text.startswith('//') or '..' in path.parts:
+        raise ConfigError(f'{where}: expected a .md file relative to the edition\'s folder, or '
+                          f'from content/ with a leading / (no ..), got {text!r}')
     if path.suffix != '.md':
         raise ConfigError(f'{where}: expected a .md file, got {text!r}')
-    if path.stem == 'index' and len(path.parts) == 1:
+    if path.stem == 'index' and len(path.parts) == 1 and not rooted:
         raise ConfigError(f'{where}: index.md is the title page; leave it out of the list')
-    return path.as_posix()
+    return ('/' if rooted else '') + path.as_posix()
 
 
 def _label(data: dict[str, Any], where: str) -> str:
