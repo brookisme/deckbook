@@ -36,6 +36,7 @@ editions:
   - id: book
     layout: book
     path: ''   # at the root
+    pages: [01_a.md]
 
 # where the site goes
 site: site
@@ -323,7 +324,7 @@ def test_add_edition_keeps_comments(tmp_path: Path) -> None:
     assert add_edition(config, 'paper-x', 'paper', 'A "Quoted" Title', '2101.01234')
     text = config.read_text()
     assert text.startswith(CONFIG.split('  - id: book')[0])
-    assert "    path: ''   # at the root\n  - id: paper-x\n" in text
+    assert "    pages: [01_a.md]\n  - id: paper-x\n" in text
     assert text.endswith('# where the site goes\nsite: site\n')
     assert 'title: "A \\"Quoted\\" Title"' in text and 'personal reading' in text
     assert not add_edition(config, 'paper-x', 'paper', 'T', 's')
