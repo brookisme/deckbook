@@ -6,6 +6,13 @@
 `deckbook serve` is a single-user server: it builds, serves, rebuilds on changes, and saves
 comments, notes and settings to files in the project. It binds to `127.0.0.1`.
 
+Pages and the API are never cached. Scripts and stylesheets are linked with `?v=<content
+hash>` by the build, so browsers keep them for a year and fetch a file again only when it changes;
+deckbook's bundled libraries are kept for a day; other files (figures, PDFs) are checked with the
+server before each use. Moving between pages keeps the old page on screen until the next is
+ready, with a short fade, in browsers with cross-document view transitions (Chrome, Edge, Safari
+18+, Vivaldi).
+
 ## With passwords
 
 Mark editions `password: true` and set two passwords, in the environment or in a git-ignored
