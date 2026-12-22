@@ -209,8 +209,9 @@ def list_pages(folder: Path, content_dir: Path, pages: Sequence[PageSpec],
     ``<!-- unnumbered -->`` line, hides the number, and such a page takes no number.
 
     Args:
-        folder: The edition's folder; the listed paths are relative to it.
-        content_dir: The content folder (for snippets).
+        folder: The edition's folder; the listed paths are relative to it, or, with a leading
+            ``/``, to ``content_dir``.
+        content_dir: The content folder (for snippets and ``/`` paths).
         pages: The main pages, in order.
         appendix: The appendix parts, in order.
 
@@ -755,10 +756,14 @@ def _collect_headings(tokens: list[Token]) -> list[Heading]:
 
 
 def _read_page(folder: Path, relative: str, content_dir: Path) -> Page:
-    """Read one listed page (its label is set by the caller)."""
-    path = folder / relative
+    """Read one listed page (its label is set by the caller): ``relative`` is from the edition's
+    folder, or, with a leading ``/``, from the content folder."""
+    if relative.startswith('/'):
+        path, shown = content_dir / relative[1:], f'content{relative}'
+    else:
+        path, shown = folder / relative, f'{folder.name}/{relative}'
     if not path.is_file():
-        raise FileNotFoundError(f'{folder.name}/{relative}: listed in the config but not found')
+        raise FileNotFoundError(f'{shown}: listed in the config but not found')
     if not STEM_RE.match(path.stem):
         raise ValueError(f'{relative}: the file name (its page address) may use only letters, '
                          'digits, _ and -')
