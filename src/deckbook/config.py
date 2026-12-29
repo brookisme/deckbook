@@ -34,7 +34,7 @@ import yaml
 #
 CONFIG_NAME: str = 'deckbook.yaml'
 LAYOUTS: tuple[str, ...] = ('book', 'slides', 'paper', 'pdf')
-FEATURES: dict[str, bool] = {
+FEATURES: dict[str, Any] = {
     'toc': True,
     'comments': True,
     'notes': True,
@@ -46,9 +46,14 @@ FEATURES: dict[str, bool] = {
     'home_button': False,
     'figure_zoom': False,
     'password': False,
+    'search': True,
+    'search_panel': 'auto',
 }
 """Reader features and their defaults. ``password`` asks ``deckbook serve`` for a login (when
-passwords are configured); the others add or remove parts of the page."""
+passwords are configured); the others add or remove parts of the page. ``search_panel`` is
+not a switch but a choice (:data:`FEATURE_CHOICES`)."""
+FEATURE_CHOICES: dict[str, tuple[str, ...]] = {'search_panel': ('auto', 'manual', 'off')}
+"""Features that take one of several values; ``false`` means ``off`` and ``true`` the first."""
 DEFAULT_BOXES: dict[str, str] = {
     'note': 'Note',
     'key': 'Key result',
@@ -208,7 +213,7 @@ class Edition:
     path: str = ''
     layout: str = 'book'
     group: str = ''
-    features: Mapping[str, bool] = field(default_factory=lambda: dict(FEATURES))
+    features: Mapping[str, Any] = field(default_factory=lambda: dict(FEATURES))
     toc_groups: tuple[str, str] = ('Chapters', 'Appendices')
     toc_depth: int = 2
     kicker: str = 'Chapter {label}'
@@ -236,7 +241,14 @@ class Edition:
         Returns:
             The merged setting.
         """
-        return bool(self.features.get(feature, FEATURES[feature]))
+        value = self.features.get(feature, FEATURES[feature])
+        if feature in FEATURE_CHOICES:
+            return value != 'off'
+        return bool(value)
+
+    def choice(self, feature: str) -> str:
+        """The value of a choice feature (a key of :data:`FEATURE_CHOICES`), e.g. ``'auto'``."""
+        return str(self.features.get(feature, FEATURES[feature]))
 
     @property
     def root(self) -> str:
@@ -425,7 +437,7 @@ def slugify(text: str) -> str:
 #
 # INTERNAL
 #
-def _edition(item: Any, index: int, count: int, features: dict[str, bool], root: Path,
+def _edition(item: Any, index: int, count: int, features: dict[str, Any], root: Path,
              where: str) -> Edition:
     """Check one entry of ``editions`` and merge the defaults into it."""
     here = f'{where}: editions[{index}]'
@@ -677,13 +689,24 @@ def _serve(value: Any, root: Path, where: str) -> ServeSettings:
         auth_file=_path(root, data.get('auth_file', 'auth.yaml'), f'{here}.auth_file'))
 
 
-def _features(value: Any, where: str, base: dict[str, bool]) -> dict[str, bool]:
-    """Merge a ``features`` mapping into ``base``, refusing unknown names and non-booleans."""
+def _features(value: Any, where: str, base: dict[str, Any]) -> dict[str, Any]:
+    """Merge a ``features`` mapping into ``base``, refusing unknown names and bad values
+    (switches take true or false; choices one of their values, or false / true)."""
     data = _mapping(value, where)
     for name, on in data.items():
         if name not in FEATURES:
             raise ConfigError(f'{where}: unknown feature {name!r} (known: '
                               f'{", ".join(sorted(FEATURES))})')
+        if name in FEATURE_CHOICES:
+            choices = FEATURE_CHOICES[name]
+            if isinstance(on, bool):
+                on = choices[0] if on else 'off'
+            if on not in choices:
+                raise ConfigError(f'{where}.{name}: expected one of '
+                                  f'{", ".join(c for c in choices if c != "off")} or false, '
+                                  f'got {on!r}')
+            base[name] = on
+            continue
         if not isinstance(on, bool):
             raise ConfigError(f'{where}.{name}: expected true or false, got {on!r}')
         base[name] = on
