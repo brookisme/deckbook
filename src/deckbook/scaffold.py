@@ -41,6 +41,7 @@ editions:
       path: details.md
 features:
   print: true
+  search_panel: auto     # search results panel: auto (opens on a search) | manual | false
 """
 TALK_CONFIG: str = """# deckbook project: the deckbook README lists every option
 title: {title}
