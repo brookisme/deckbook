@@ -19,7 +19,8 @@
 </head>
 <body class="{{body_classes}}" data-page="{{page_id}}" data-file="{{file}}"
       data-root="{{root}}" data-store="{{store}}" data-edition="{{edition}}" data-zoom="{{zoom}}"
-      data-comments="{{comments_id}}" data-pdfs="{{pdf_editions}}">
+      data-comments="{{comments_id}}" data-pdfs="{{pdf_editions}}"
+      data-search-panel="{{search_panel}}">
 <div class="layout">
 <!--if:toc-->
   <aside class="sidebar" id="sidebar">
@@ -45,6 +46,23 @@
       {{edition_switch}}
       <span class="kicker">{{kicker}}</span>
       <span class="spacer"></span>
+<!--if:search-->
+      <span class="find" role="search">
+        <input id="find-input" class="find-input" type="search" placeholder="Search"
+               aria-label="Search this edition (/)" title="Search this edition (/)"
+               autocomplete="off" spellcheck="false">
+        <span id="find-count" class="find-count" aria-live="polite"></span>
+        <button id="find-prev" class="btn small find-step" type="button"
+                title="Previous match (⇧ Enter)" aria-label="Previous match">▲</button>
+        <button id="find-next" class="btn small find-step" type="button"
+                title="Next match (Enter)" aria-label="Next match">▼</button>
+      </span>
+<!--endif:search-->
+<!--if:search_panel-->
+      <button id="toggle-search" class="btn" type="button" aria-controls="search-panel"
+              title="Show or hide the search results">Results
+        <span id="search-count" class="count"></span></button>
+<!--endif:search_panel-->
       {{pdf_button}}
 <!--if:print-->
       <button id="print-page" class="btn" type="button" onclick="window.print()"
@@ -90,6 +108,24 @@
     </article>
     {{pager}}
   </main>
+<!--if:search_panel-->
+  <div id="search-resizer" class="panel-resizer search-resizer no-annotate" role="separator"
+       aria-orientation="vertical" aria-controls="search-panel" tabindex="0"
+       aria-label="Resize the search results"
+       title="Drag to resize the search results (double-click to reset)"></div>
+  <aside class="search-panel no-annotate" id="search-panel" aria-label="Search results">
+    <div class="panel-head">
+      <h2>Search</h2>
+      <div class="panel-tools">
+        <button id="close-search" class="panel-close" type="button"
+                title="Hide the search results" aria-label="Hide the search results">»</button>
+      </div>
+    </div>
+    <p id="search-summary" class="panel-hint">Type in the search box (<kbd>/</kbd>) to find
+      text in every page of this edition.</p>
+    <div id="search-results" class="search-results"></div>
+  </aside>
+<!--endif:search_panel-->
 <!--if:comments-->
   <div id="panel-resizer" class="panel-resizer no-annotate" role="separator"
        aria-orientation="vertical" aria-controls="comments-panel" tabindex="0"
@@ -228,6 +264,12 @@
         <td>text larger / smaller / reset: the notes' when they have focus, else the page's
           (and comments')</td></tr>
 <!--endif:text_size-->
+<!--if:search-->
+      <tr><td><kbd>/</kbd></td><td>search this edition</td></tr>
+      <tr><td><kbd>Enter</kbd> / <kbd>⇧ Shift</kbd> <kbd>Enter</kbd></td>
+        <td>in the search box: next / previous match (on to the next page with matches)</td></tr>
+      <tr><td><kbd>Esc</kbd></td><td>in the search box: clear the search</td></tr>
+<!--endif:search-->
       <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>previous / next section</td></tr>
       <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>previous / next chapter</td></tr>
 <!--if:notes-->
@@ -265,6 +307,9 @@
 <script src="{{root}}static/js/notes.js"></script>
 <!--endif:notes-->
 <script src="{{root}}static/js/keys.js"></script>
+<!--if:search-->
+<script src="{{root}}static/js/search.js"></script>
+<!--endif:search-->
 <!--if:settings-->
 <script src="{{root}}static/js/settings.js"></script>
 <!--endif:settings-->
