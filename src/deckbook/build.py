@@ -7,7 +7,8 @@ at the root, the reader's static files, and the project's assets.
 The site, for a book at the root and a presentation/paper pair below it::
 
     site/
-      index.html, intro.html, …, sections.js        (an edition at the root)
+      index.html, intro.html, …, sections.js,       (an edition at the root)
+      search-index.js                                (with the search feature on)
       slides/index.html, slides/intro.html, …        (an edition with path: slides)
       paper/…, paper/paper.pdf
       figures/…                                       (assets, copied from content/)
@@ -32,7 +33,7 @@ from typing import Optional, Sequence
 
 from markdown_it import MarkdownIt
 
-from deckbook import checks, pdf, render
+from deckbook import checks, pdf, render, search
 from deckbook.config import FEATURES, Edition, Project
 from deckbook.render import Page
 from deckbook.snippets import read_markdown
@@ -465,6 +466,9 @@ def _write_edition(project: Project, item: RenderedEdition, rendered: Sequence[R
     index_json = index_json.replace('</', '<\\/')  # a title can never close the script tag
     (folder / SECTIONS_SCRIPT).write_text(f'window.BOOK_SECTIONS = {index_json};\n',
                                           encoding='utf-8')
+    if edition.on('search'):
+        index = search.search_index(pages, lambda page: page_name(page, edition))
+        (folder / search.SEARCH_SCRIPT).write_text(search.search_script(index), encoding='utf-8')
     return warnings
 
 
@@ -475,6 +479,9 @@ def _edition_template(project: Project, edition: Edition, template: str,
     features['note_files'] = features['note_files'] and features['notes']
     if edition.layout == 'pdf':
         features['print'] = False  # a PDF edition offers "Download PDF" instead
+        features['search'] = False  # nothing to index: PDF.js has its own find
+    features['search_panel'] = features['search_panel'] and features['search']
+    search_panel = edition.choice('search_panel') if features['search_panel'] else 'off'
     out = apply_features(template, features)
     root = edition.root
     sheets = [f'{root}static/css/{name}' for name in LAYOUT_CSS[edition.layout]]
@@ -483,6 +490,8 @@ def _edition_template(project: Project, edition: Edition, template: str,
     sheets += [f'{root}static/css/auth.css'] + [f'{root}{PROJECT_CSS_DIR}/{c.name}'
                                                 for c in project.css]
     classes = [f'layout-{edition.layout}', f'edition-{edition.id}']
+    if features['search_panel']:
+        classes.append('search-closed')  # search.js opens it; no empty panel on first paint
     home_href, home_title = ((f'{root}index.html', 'Home') if project.has_home
                              else ('index.html', 'Back to the title page'))
     fixed = {
@@ -497,6 +506,7 @@ def _edition_template(project: Project, edition: Edition, template: str,
              if e.layout == 'pdf'})),
         '{{layout}}': edition.layout,
         '{{zoom}}': 'on' if features['figure_zoom'] else 'off',
+        '{{search_panel}}': search_panel,
         '{{home_href}}': home_href,
         '{{home_title}}': home_title,
         '{{pdf_button}}': pdf_button,
