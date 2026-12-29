@@ -34,10 +34,13 @@
         needs: '#comments-panel'},
       {name: 'notesW', label: 'Notes width', kind: 'width', min: 240, max: 1800,
         needs: '#notes-panel'},
+      {name: 'searchW', label: 'Search results width', kind: 'width', min: 240, max: 1000,
+        needs: '#search-panel'},
     ]],
   ];
   /** Elements whose width a width setting sets (to show the current width when unset). */
-  const WIDTH_PROBE = {sidebarW: '--sidebar-w', panelW: '--panel-w', notesW: '--notes-w'};
+  const WIDTH_PROBE = {sidebarW: '--sidebar-w', panelW: '--panel-w', notesW: '--notes-w',
+                       searchW: '--search-w'};
 
   const panel = document.getElementById('settings');
   const button = document.getElementById('show-settings');
