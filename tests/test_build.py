@@ -56,7 +56,7 @@ def test_page_fields(make_project: Callable[..., Path]) -> None:
     assert '<title>1. Intro — The Talk</title>' in page
     assert 'data-page="slides/01_intro" data-file="01_intro.html"' in page
     assert 'data-root="../" data-store="test-talk" data-edition="slides" data-zoom="on"' in page
-    assert 'class="layout-slides edition-slides"' in page
+    assert 'class="layout-slides edition-slides search-closed"' in page
     assert '../static/css/slides.css' in page and 'paper.css' not in page
     assert '<span class="kicker">[1] Intro</span>' in page
     assert 'src="../figures/plot.png"' in page
@@ -274,6 +274,8 @@ def test_pdf_edition_build(tmp_path: Path) -> None:
     book = (site / '01_a.html').read_text()
     assert 'data-pdfs="{&quot;reading&quot;: &quot;reading/&quot;}"' in book
     assert 'id="print-page"' in book
+    assert not (site / 'reading/search-index.js').exists() and 'id="find-input"' not in page
+    assert 'data-search-panel="off"' in page and (site / 'search-index.js').is_file()
 
 
 def test_pdf_edition_title_and_errors(tmp_path: Path) -> None:
