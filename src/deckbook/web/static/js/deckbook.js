@@ -377,6 +377,7 @@ const SETTINGS = (() => {
     sidebarW: {css: '--sidebar-w', def: null, min: 160, max: 800, unit: 'px'},
     panelW: {css: '--panel-w', def: null, min: 240, max: 4000, unit: 'px'},
     notesW: {css: '--notes-w', def: null, min: 240, max: 6000, unit: 'px'},
+    searchW: {css: '--search-w', def: null, min: 240, max: 4000, unit: 'px'},
   };
 
   let values = {};
