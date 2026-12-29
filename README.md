@@ -202,6 +202,17 @@ Set for the whole project under `features:`, and changed per edition under `edit
 | `home_button` | off | ⌂: the site's home page, or the edition's title page |
 | `figure_zoom` | off | click a figure to enlarge it |
 | `password` | off | `deckbook serve` asks for a login for this edition |
+| `search` | on | a search box: highlights matches on the page, ▲ ▼ / Enter step through them |
+| `search_panel` | `auto` | the search results panel, by page with context: `auto` opens it when a search starts, `manual` leaves it to its button, `false` leaves it out |
+
+**Search.** The box (`/` focuses it) finds a phrase, ignoring case and accents. It highlights
+every match on the page; ▲ ▼ (or Enter and Shift+Enter) step through them and, past the last,
+go on to the next page with matches. The results panel lists every match in the edition, grouped
+by page with some context, and equations found through their TeX source; click one to go there.
+The query stays as you move between pages, until Esc clears it. The index (`search-index.js`,
+one per edition) is built with the site and loaded on the first search, so search works on a
+static host, from disk and behind logins alike. PDF editions have no search box (the PDF viewer
+has its own find).
 
 ## Config reference
 
@@ -215,7 +226,7 @@ assets: [figures]          # content folders copied to the site root
 css: [theme.css]           # your own stylesheets, added to every page
 boxes: {tip: Tip}          # extra box names and their default titles
 home: {title: …, intro: …, footer: …}    # the generated home page
-features: {home_button: true, figure_zoom: true}
+features: {home_button: true, figure_zoom: true, search_panel: manual}
 editions:
   - id: presentation       # required: lower-case letters, digits, _ and -
     title: …               # default: index.md's title, else the project's
