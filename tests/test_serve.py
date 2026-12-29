@@ -166,6 +166,8 @@ def test_logins_protect_marked_editions(served: Callable[..., Client]) -> None:
     status, headers, _ = client.request('GET', '/slides/01_intro.html')
     assert status == 303 and headers['location'] == '/login?next=/slides/01_intro.html'
     assert client.request('GET', '/figures/plot.png')[0] == 303  # assets may be private
+    assert client.request('GET', '/slides/search-index.js')[0] == 303  # the index too
+    assert client.request('GET', '/paper/search-index.js')[0] == 200
     assert client.request('GET', '/static/js/deckbook.js')[0] == 200
     assert client.request('GET', '/static/js/deckbook.js')[1]['cache-control'] == \
         'private, no-cache'  # behind a login: the reader's browser only
