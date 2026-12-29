@@ -34,6 +34,9 @@
   --sidebar-w: 17rem;
   --panel-w: 23rem;
   --notes-w: 50vw;          /* first-time notes width; a dragged width replaces it (notes.js) */
+  --search-w: 22rem;
+  --find-hit: #ffe58a;
+  --find-current: #ffb347;
   --min-panel: 240px;       /* keep in step with MIN_PANEL_PX in book.js */
   --main-min: 28rem;        /* keep in step with MAIN_MIN_REM in book.js */
   --measure: 44rem;
@@ -68,26 +71,34 @@ body {
   --sidebar-col: var(--sidebar-w);
   --panel-col: var(--panel-w);
   --notes-col: var(--notes-w);
-  /* The panels give way so the text column keeps --main-min: comments first, then notes. */
+  --search-col: var(--search-w);
+  /* The panels give way so the text column keeps --main-min: comments first, then notes,
+     then search results. */
   --panel-fit: min(var(--panel-col),
                    max(var(--min-panel), 100vw - var(--sidebar-col) - var(--main-min)));
   --notes-fit: min(var(--notes-col), max(var(--min-panel),
                    100vw - var(--sidebar-col) - var(--panel-fit) - var(--main-min)));
+  --search-fit: min(var(--search-col), max(var(--min-panel), 100vw - var(--sidebar-col)
+                    - var(--panel-fit) - var(--notes-fit) - var(--main-min)));
   display: grid;
-  grid-template-columns: var(--sidebar-col) minmax(0, 1fr) var(--panel-fit) var(--notes-fit);
+  grid-template-columns: var(--sidebar-col) minmax(0, 1fr) var(--search-fit) var(--panel-fit)
+                         var(--notes-fit);
   min-height: 100vh;
   transition: grid-template-columns 0.2s ease;
 }
 body.sidebar-closed .layout { --sidebar-col: 0px; }
 body.panel-closed .layout { --panel-col: 0px; }
 body.notes-closed .layout { --notes-col: 0px; }
+body.search-closed .layout { --search-col: 0px; }
 /* parts an edition leaves out take no room */
 .layout:not(:has(#sidebar)) { --sidebar-col: 0px; }
 .layout:not(:has(#comments-panel)) { --panel-col: 0px; }
 .layout:not(:has(#notes-panel)) { --notes-col: 0px; }
+.layout:not(:has(#search-panel)) { --search-col: 0px; }
 body.sidebar-closed .sidebar,
 body.panel-closed .comments-panel,
-body.notes-closed .notes-panel { visibility: hidden; padding: 0; border: 0; overflow: hidden; }
+body.notes-closed .notes-panel,
+body.search-closed .search-panel { visibility: hidden; padding: 0; border: 0; overflow: hidden; }
 @media (prefers-reduced-motion: reduce) { .layout { transition: none; } }
 
 /* buttons that hide a panel from inside it */
@@ -113,6 +124,11 @@ body.notes-closed .notes-panel { visibility: hidden; padding: 0; border: 0; over
   border-left: 1px solid var(--rule);
   font: 14px/1.5 var(--sans);
   padding: 1rem;
+}
+.search-panel {
+  position: sticky; top: 0; height: 100vh; overflow-y: auto;
+  background: var(--panel-bg); border-left: 1px solid var(--rule);
+  font: 14px/1.5 var(--sans); padding: 1rem;
 }
 /* the notes panel never scrolls itself: its editor / rendered view fill it and scroll inside */
 .notes-panel {
@@ -140,8 +156,10 @@ body.notes-closed .notes-panel { visibility: hidden; padding: 0; border: 0; over
 body.resizing-panel .panel-resizer::after { background: var(--accent); opacity: 0.55; }
 .panel-resizer:focus { outline: none; }
 .notes-resizer { right: var(--notes-fit); }
+.search-resizer { right: calc(var(--search-fit) + var(--panel-fit) + var(--notes-fit)); }
 body.panel-closed #panel-resizer,
-body.notes-closed #notes-resizer { display: none; }
+body.notes-closed #notes-resizer,
+body.search-closed #search-resizer { display: none; }
 /* while dragging: no grid animation, no text selection, resize cursor everywhere */
 body.resizing-panel { cursor: col-resize; user-select: none; -webkit-user-select: none; }
 body.resizing-panel .layout, body.resizing-panel .panel-resizer { transition: none; }
@@ -175,6 +193,20 @@ body.resizing-panel .layout, body.resizing-panel .panel-resizer { transition: no
     transition: transform 0.2s ease, visibility 0s linear 0s;
   }
   .notes-resizer { right: min(var(--notes-w), 100vw); }
+  .search-panel {
+    position: fixed; top: 0; bottom: 0; height: auto; z-index: 40;
+    right: 0; width: min(var(--search-w), 92vw);
+    box-shadow: -4px 0 18px rgba(0, 0, 0, 0.15);
+    transition: transform 0.2s ease, visibility 0s linear 0s;
+  }
+  .search-resizer { right: min(var(--search-w), 92vw); }
+  body.search-closed .search-panel {
+    padding: 1rem; border-left: 1px solid var(--rule);
+    transform: translateX(105%); transition: transform 0.2s ease, visibility 0s linear 0.2s;
+  }
+  body:not(.search-closed):has(#search-panel) .backdrop {
+    display: block; position: fixed; inset: 0; z-index: 35; background: rgba(0, 0, 0, 0.25);
+  }
   /* closed drawers slide off-screen instead of collapsing */
   body.sidebar-closed .sidebar {
     padding: 1.25rem 1rem 2rem; border-right: 1px solid var(--rule);
@@ -195,9 +227,9 @@ body.resizing-panel .layout, body.resizing-panel .panel-resizer { transition: no
   }
 }
 @media (max-width: 1100px) and (prefers-reduced-motion: reduce) {
-  .sidebar, .comments-panel, .notes-panel,
+  .sidebar, .comments-panel, .notes-panel, .search-panel,
   body.sidebar-closed .sidebar, body.panel-closed .comments-panel,
-  body.notes-closed .notes-panel { transition: none; }
+  body.notes-closed .notes-panel, body.search-closed .search-panel { transition: none; }
 }
 
 /* ---------- sidebar ---------- */
@@ -691,3 +723,44 @@ mark.annot-highlight.hot { background: var(--hl-hot); }
   .box, .cols, figure, table, .katex-display { break-inside: avoid; }
   h1, h2, h3 { break-after: avoid; }
 }
+
+/* ---------- search (search.js) ---------- */
+.find { display: inline-flex; align-items: center; gap: 0.2rem; }
+.find-input {
+  font: 13px/1.3 var(--sans); width: 8rem; padding: 0.28rem 0.5rem;
+  border: 1px solid var(--rule); border-radius: 6px; background: #fff; color: var(--ink);
+  transition: width 0.15s ease;
+}
+.find-input:focus, .find.active .find-input { width: 13rem; }
+.find-input:focus { outline: 2px solid rgba(47, 93, 138, 0.35); outline-offset: 0; }
+.find-count { font: 12px/1 var(--sans); color: var(--ink-soft); min-width: 3.2rem;
+  text-align: center; white-space: nowrap; }
+.find-step { padding: 0.15rem 0.4rem; font-size: 10px; }
+.find:not(.active) .find-count, .find:not(.active) .find-step { display: none; }
+mark.find-hit { background: var(--find-hit); color: inherit; border-radius: 2px;
+  padding: 0; box-shadow: 0 0 0 1px var(--find-hit); }
+mark.find-hit.current { background: var(--find-current); box-shadow: 0 0 0 2px var(--find-current); }
+.search-group { margin: 0 0 1rem; }
+.search-group > h3 {
+  font: 600 13px/1.35 var(--sans); margin: 0 0 0.35rem; color: var(--ink);
+  display: flex; gap: 0.4rem; align-items: baseline;
+}
+.search-group > h3 .n { margin-left: auto; color: var(--ink-soft); font-weight: 400; }
+.search-group.current-page > h3 { color: var(--accent); }
+.search-hit {
+  display: block; width: 100%; text-align: left; font: 13px/1.45 var(--sans);
+  color: var(--ink); background: #fff; border: 1px solid var(--rule); border-radius: 6px;
+  padding: 0.4rem 0.55rem; margin: 0 0 0.35rem; cursor: pointer;
+}
+.search-hit:hover { border-color: var(--accent); }
+.search-hit.active { border-color: var(--find-current); box-shadow: 0 0 0 2px var(--find-current); }
+.search-hit .where { display: block; font-size: 11px; color: var(--ink-soft); margin-bottom: 0.1rem; }
+.search-hit .tag { font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em;
+  color: var(--box-map); margin-left: 0.3rem; }
+.search-hit mark { background: var(--find-hit); color: inherit; border-radius: 2px; }
+.search-hit .katex { font-size: 1em; }
+.search-hit code.tex { font: 12px/1.4 var(--mono); word-break: break-all; background: none; }
+.search-hit .tex-placeholder { color: var(--ink-soft); font-style: italic; }
+.search-more { font: 12px/1.4 var(--sans); color: var(--ink-soft); }
+@media print { .find, #toggle-search, .search-panel { display: none !important; }
+  mark.find-hit { background: none; box-shadow: none; } }
