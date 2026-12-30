@@ -27,8 +27,10 @@ can't be matched with markdown pages) and no `pdf:` (it is a PDF already).
   page.
 - **Keys**: ← / → go to the previous or next page. ↑ / ↓ go to the previous or next outline entry,
   or 10 pages if the PDF has no outline.
-- **Zoom**: A− / A+ (or ⌃⇧− / ⌃⇧+) zoom the PDF. The middle button and **Fit width** fit the page
-  to the column. The zoom is remembered per edition.
+- **Width**: the page fits the column's width, and keeps fitting as panels open and close or
+  the window changes. The **Width** menu sets it to a share of the column instead (50% to
+  300%); A− / A+ (or ⌃⇧− / ⌃⇧+) step through the same values, and the middle button goes back to
+  the fit. The width is remembered per edition.
 - **Links**: `#page=7` at the end of the address opens page 7. Links inside the PDF work.
 - **The PDF's own annotations** (notes, highlights, links) are shown, read-only.
 - **Download PDF** in the top bar downloads the original. It replaces Print here: print the PDF
