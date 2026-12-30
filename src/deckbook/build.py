@@ -42,6 +42,9 @@ from deckbook.snippets import read_markdown
 #
 # CONSTANTS
 #
+PDF_WIDTHS: tuple[float, ...] = (0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5,
+                                 3)
+"""Page widths a PDF edition offers, as shares of its column (1: fit the width)."""
 WEB_DIR: Path = Path(__file__).parent / 'web'
 TEMPLATE_PATH: Path = WEB_DIR / 'template.html'
 STATIC_DIR: Path = WEB_DIR / 'static'
@@ -657,8 +660,12 @@ def _pdf_viewer_html(edition: Edition, pdf: Path) -> str:
     comments = edition.on('comments')
     tools = ['<label class="pdf-goto">Page <input id="pdf-page" type="number" min="1" '
              'value="1" aria-label="Page number"> of <span id="pdf-count">…</span></label>',
-             '<button id="pdf-fit" class="btn small" type="button" title="Fit the page width '
-             '(A− / A+ zoom)">Fit width</button>']
+             '<label class="pdf-width" title="Page width, as a share of the column (A− / A+ '
+             'step through these)">Width <select id="pdf-width" aria-label="Page width">'
+             + ''.join(f'<option value="{w:g}"{" selected" if w == 1 else ""}>'
+                       f'{round(w * 100)}%{" (fit)" if w == 1 else ""}</option>'
+                       for w in PDF_WIDTHS)
+             + '</select></label>']
     if comments:
         tools += ['<button id="pdf-page-comment" class="btn small" type="button" '
                   'title="Comment on the page as a whole (the only kind of comment on a '
