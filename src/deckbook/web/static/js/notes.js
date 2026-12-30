@@ -37,10 +37,12 @@
   const LS_MODE = `${PAGE.store}-notes-mode`;
   const LS_SCROLL = `${PAGE.store}-notes-scroll`;
   const LS_CARET = `${PAGE.store}-notes-caret`;
-  const LS_LOCAL_TEXT = `${PAGE.store}-notes-text`;
+  /** An edition with its own note file (`notes_file:`) keeps its own text and file choice. */
+  const LS_OWN = PAGE.notesFile ? `-${PAGE.edition}` : '';
+  const LS_LOCAL_TEXT = `${PAGE.store}-notes-text${LS_OWN}`;
   const LS_DRAFT = `${PAGE.store}-notes-draft`;
   const LS_PENDING_SYNC = `${PAGE.store}-notes-sync`;
-  const LS_FILE_CHOICE = `${PAGE.store}-notes-file`;
+  const LS_FILE_CHOICE = `${PAGE.store}-notes-file${LS_OWN}`;
   /** Layout of the printed note (see printHtml_). */
   const PRINT_CSS = `
     @page { margin: 18mm 16mm; }
@@ -126,7 +128,7 @@
   let noteFile = 'notes.md';
   /** Set when a browser-only note is being moved into an empty note file. */
   let movingLocalNote = false;
-  /** The server's default note file (`--notes-file`). */
+  /** The default note file: the edition's `notes_file:`, else the server's `--notes-file`. */
   let serverDefault = 'notes.md';
   /** The notes folder's name, as the server reports it (for the file label). */
   let notesFolder = 'notes';
@@ -842,7 +844,7 @@
       if (currentMode_() === 'render') render_();
       return;
     }
-    serverDefault = listing.default;
+    serverDefault = PAGE.notesFile || listing.default;
     if (typeof listing.folder === 'string' && listing.folder) notesFolder = listing.folder;
     const choice = readChoice_();
     noteFile = choice && choice.serverDefault === serverDefault ? choice.file : serverDefault;
