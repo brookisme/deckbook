@@ -18,6 +18,8 @@
 }
 .pdf-goto input { width: 4.2em; font: inherit; padding: 0.1rem 0.25rem; color: var(--ink);
                   background: #fff; border: 1px solid var(--rule); border-radius: 3px; }
+.pdf-width select { font: inherit; padding: 0.05rem 0.2rem; color: var(--ink); background: #fff;
+                    border: 1px solid var(--rule); border-radius: 3px; }
 .pdf-status { margin-left: auto; font-size: 12px; }
 .pdf-status.warn { color: #8a4a00; }
 .pdf-frame { position: relative; flex: 1; min-height: 12rem; }
