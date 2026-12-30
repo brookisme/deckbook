@@ -6,8 +6,9 @@
  *   the PDF's own annotations shown read-only.
  * - The contents sidebar lists the PDF's outline (if it has one) and its pages.
  * - `#page=N` in the URL opens page N; note links `[p. 3](#reading:p3)` lead here (notes.js).
- * - A− / A+ (and ⌃⇧− / ⌃⇧+) zoom, the middle button and "Fit width" fit the page width; the
- *   zoom is kept per edition in the browser.
+ * - The page fits the column's width by default. The Width menu (or A− / A+)
+ *   sets it to a share of the column instead, kept per edition in the browser; the middle
+ *   button goes back to the fit. The width follows the column as panels open and close.
  * - "Export annotated PDF" writes the comments and highlights into a copy of the PDF as
  *   standard PDF annotations (pdf-lib, loaded on first use); the original is never changed.
  *
@@ -25,10 +26,6 @@ import {EventBus, PDFLinkService, PDFViewer} from '../vendor/pdfjs/pdf_viewer.mj
 const pdfjsLib = globalThis.pdfjsLib;
 const PAGE = window.DECKBOOK_PAGE;
 const VENDOR = `${PAGE.root}static/vendor/`;
-/** Zoom steps: each A− / A+ multiplies or divides the scale by this. */
-const ZOOM_STEP = 1.15;
-const MIN_SCALE = 0.25;
-const MAX_SCALE = 6;
 /** Pages ↑ / ↓ move by when the PDF has no outline. */
 const PAGE_JUMP = 10;
 /** Colours of exported annotations (RGB, 0–1): comments, highlights. */
@@ -41,10 +38,15 @@ const pageInput = document.getElementById('pdf-page');
 const countEl = document.getElementById('pdf-count');
 const statusEl = document.getElementById('pdf-status');
 const kickerEl = document.querySelector('.topbar .kicker');
-const LS_ZOOM = `${PAGE.store}-pdf-zoom:${PAGE.edition}`;
+const widthSelect = document.getElementById('pdf-width');
+const LS_WIDTH = `${PAGE.store}-pdf-width:${PAGE.edition}`;
 
 let pdfDoc = null;
 let viewer = null;
+/** Page width as a share of the column (1: fit the width). */
+let width = 1;
+/** Column width the page was last fitted to. */
+let fittedTo = 0;
 /** Page numbers of the outline entries, sorted, for ↑ / ↓. */
 let outlinePages = [];
 /** Pages whose text layer turned out empty (scanned). */
@@ -98,17 +100,17 @@ const DeckPdf = {
           outlinePages.length ? now : now - PAGE_JUMP);
     }
   },
-  /** Zooms in (1), out (-1), or fits the width (0). */
+  /** Steps the page width up (1) or down (-1) the Width menu, or fits the width (0). */
   zoom(dir) {
     if (!viewer) return;
-    if (dir === 0) {
-      viewer.currentScaleValue = 'page-width';
-    } else {
-      const scale = viewer.currentScale * (dir > 0 ? ZOOM_STEP : 1 / ZOOM_STEP);
-      viewer.currentScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale));
+    const steps = widths_();
+    if (dir === 0 || !steps.length) {
+      setWidth_(1);
+      return;
     }
-    storageSet_(LS_ZOOM, dir === 0 ? 'page-width' : String(viewer.currentScale));
-    showZoom_();
+    const next = dir > 0 ? steps.find((w) => w > width + 1e-9) :
+        [...steps].reverse().find((w) => w < width - 1e-9);
+    setWidth_(next !== undefined ? next : width);
   },
   /**
    * Page `n`'s text layer drawn off screen at scale 1 (1 px = 1 PDF point), for exporting.
@@ -196,11 +198,14 @@ async function init_() {
   });
   linkService.setViewer(viewer);
   eventBus.on('pagesinit', () => {
-    const saved = storageGet_(LS_ZOOM);
-    viewer.currentScaleValue = saved && saved !== 'page-width' && Number(saved) > 0 ?
-        Number(saved) : 'page-width';
-    showZoom_();
+    const saved = Number(storageGet_(LS_WIDTH));
+    width = saved > 0 ? saved : 1;
+    applyWidth_();
     goToHash_();
+    // keep the width as the column changes (panels opening and closing, the window resizing)
+    new ResizeObserver(() => requestAnimationFrame(() => {
+      if (container.clientWidth !== fittedTo) applyWidth_();
+    })).observe(container);
   });
   eventBus.on('textlayerrendered', (ev) => {
     const layer = ev.source && ev.source.textLayer && ev.source.textLayer.div;
@@ -240,7 +245,11 @@ async function init_() {
 
 function wire_() {
   pageInput.addEventListener('change', () => DeckPdf.goToPage(Number(pageInput.value) || 1));
-  document.getElementById('pdf-fit').addEventListener('click', () => DeckPdf.zoom(0));
+  if (widthSelect) {
+    widthSelect.addEventListener('change', () => setWidth_(Number(widthSelect.value) || 1));
+  }
+  const value = document.querySelector('[data-scale-of="book"]');
+  if (value) value.title = 'Page width, as a share of the column; click to fit (⌃⇧0)';
   // A− / 100% / A+ zoom the PDF instead of the text (before deckbook.js sees the click).
   document.addEventListener('click', (ev) => {
     const button = ev.target.closest && ev.target.closest('[data-text-size^="book:"]');
@@ -357,7 +366,32 @@ function showStatus_() {
 
 function showZoom_() {
   const value = document.querySelector('[data-scale-of="book"]');
-  if (value && viewer) value.textContent = `${Math.round(viewer.currentScale * 100)}%`;
+  if (value) value.textContent = `${Math.round(width * 100)}%`;
+  if (widthSelect) {
+    const match = [...widthSelect.options].find((o) => Math.abs(Number(o.value) - width) < 1e-9);
+    if (match) widthSelect.value = match.value;
+  }
+}
+
+/** @return {!Array<number>} The Width menu's shares, smallest first. */
+function widths_() {
+  return widthSelect ? [...widthSelect.options].map((o) => Number(o.value)) : [1];
+}
+
+/** Sets the page width to `share` of the column, remembers it and redraws. */
+function setWidth_(share) {
+  width = share;
+  storageSet_(LS_WIDTH, String(width));
+  applyWidth_();
+}
+
+/** Scales the pages to `width` × the column's width. */
+function applyWidth_() {
+  if (!viewer || !viewer.pagesCount) return;
+  fittedTo = container.clientWidth;
+  viewer.currentScaleValue = 'page-width';
+  if (Math.abs(width - 1) > 1e-9) viewer.currentScale = viewer.currentScale * width;
+  showZoom_();
 }
 
 //
