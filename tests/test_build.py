@@ -260,6 +260,7 @@ def test_pdf_edition_build(tmp_path: Path) -> None:
     assert 'id="pdf-container"' in page and 'data-src="smith 2020.pdf"' in page
     assert 'id="pdf-outline"' in page and 'id="pdf-page-list"' in page
     assert 'id="pdf-export"' in page and 'id="pdf-page-comment"' in page
+    assert 'id="pdf-width"' in page and '<option value="1" selected>100% (fit)</option>' in page
     assert 'id="download-pdf"' in page and 'id="print-page"' not in page
     assert (site / 'reading/smith 2020.pdf').read_bytes() == \
         (tmp_path / 'content/papers/smith 2020.pdf').read_bytes()
