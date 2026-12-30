@@ -40,6 +40,7 @@ const DECKBOOK_PAGE = Object.freeze({
   id: document.body.dataset.page || 'index',
   comments: document.body.dataset.comments || document.body.dataset.page || 'index',
   edition: document.body.dataset.edition || '',
+  notesFile: document.body.dataset.notesFile || '',
   pdfs: Object.freeze(JSON.parse(document.body.dataset.pdfs || '{}')),
 });
 
