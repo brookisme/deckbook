@@ -91,7 +91,7 @@ TOP_KEYS: frozenset[str] = frozenset({
 EDITION_KEYS: frozenset[str] = frozenset({
     'id', 'title', 'label', 'description', 'source', 'path', 'layout', 'group', 'features',
     'toc_groups', 'toc_depth', 'kicker', 'appendix_kicker', 'appendix_prefix', 'intro',
-    'notebooks', 'pdf', 'pdf_name', 'pages', 'appendix'})
+    'notebooks', 'pdf', 'pdf_name', 'notes_file', 'pages', 'appendix'})
 PAGE_KEYS: frozenset[str] = frozenset({'path', 'label'})
 PART_KEYS: frozenset[str] = frozenset({'path', 'label', 'title', 'pages'})
 LABEL_RE: re.Pattern[str] = re.compile(r'^[A-Za-z0-9][A-Za-z0-9.\-]*$')
@@ -202,6 +202,8 @@ class Edition:
             ``name``).
         pdf_build: How to typeset the edition as a PDF (``pdf: auto`` or a mapping); ``None``:
             not typeset.
+        notes_file: The note file (in the server's ``notes`` folder) the edition opens by
+            default, with its own remembered choice; ``''``: the site-wide ``notes_file``.
         pages: The main pages, in order, numbered 1, 2, 3… by position.
         appendix: The appendix parts, in order, lettered A, B, C… by position.
     """
@@ -224,6 +226,7 @@ class Edition:
     pdf: Optional[Path] = None
     pdf_name: str = ''
     pdf_build: Optional[PdfSpec] = None
+    notes_file: str = ''
     pages: tuple[PageSpec, ...] = ()
     appendix: tuple[PartSpec, ...] = ()
 
@@ -484,6 +487,9 @@ def _edition(item: Any, index: int, count: int, features: dict[str, Any], root: 
     pdf_build = _pdf_spec(pdf, root, edition_id, f'{here}.pdf')
     if pdf_build is not None:
         pdf = None
+    notes_file = _text(data, 'notes_file', here)
+    if notes_file and (not NOTES_FILE_RE.match(notes_file) or '..' in notes_file):
+        raise ConfigError(f'{here}.notes_file: {notes_file!r} must be a plain .md file name')
     group = _text(data, 'group', here)
     if group and not SLUG_RE.match(group):
         raise ConfigError(f'{here}.group: use lower-case letters, digits, _ and -')
@@ -502,7 +508,7 @@ def _edition(item: Any, index: int, count: int, features: dict[str, Any], root: 
         notebooks=_path(root, notebooks, f'{here}.notebooks') if notebooks else None,
         pdf=_path(root, pdf, f'{here}.pdf') if pdf else None,
         pdf_name=_text(data, 'pdf_name', here) or (Path(str(pdf)).name if pdf else ''),
-        pdf_build=pdf_build,
+        pdf_build=pdf_build, notes_file=notes_file,
         pages=_page_list(data.get('pages'), f'{here}.pages'),
         appendix=_appendix(data.get('appendix'), f'{here}.appendix'))
 
