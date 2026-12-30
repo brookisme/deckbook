@@ -248,7 +248,8 @@ def test_pdf_edition_build(tmp_path: Path) -> None:
     make_pdf(tmp_path / 'content/papers/smith 2020.pdf')
     project = parse_project({'title': 'T', 'features': {'print': True}, 'editions': [
         {'id': 'book', 'source': 'book', 'path': '', 'pages': ['01_a.md']},
-        {'id': 'reading', 'layout': 'pdf', 'source': 'papers/smith 2020.pdf'}]}, tmp_path)
+        {'id': 'reading', 'layout': 'pdf', 'source': 'papers/smith 2020.pdf',
+         'notes_file': 'smith-notes.md'}]}, tmp_path)
     result = build_project(project)
     assert 'reading (pdf): 3 PDF pages' in result.summary()
     site = tmp_path / 'site'
@@ -274,6 +275,7 @@ def test_pdf_edition_build(tmp_path: Path) -> None:
     book = (site / '01_a.html').read_text()
     assert 'data-pdfs="{&quot;reading&quot;: &quot;reading/&quot;}"' in book
     assert 'id="print-page"' in book
+    assert 'data-notes-file="smith-notes.md"' in page and 'data-notes-file=""' in book
     assert not (site / 'reading/search-index.js').exists() and 'id="find-input"' not in page
     assert 'data-search-panel="off"' in page and (site / 'search-index.js').is_file()
 
