@@ -63,4 +63,4 @@ project (`storage_key`).
 | ? | the list of shortcuts |
 
 In a [PDF edition](10_pdf_edition.html), ← → go to the previous / next page, ↑ ↓ to the previous
-/ next outline entry, and the text-size keys zoom the PDF.
+/ next outline entry, and the text-size keys step the page width (a share of the column).
