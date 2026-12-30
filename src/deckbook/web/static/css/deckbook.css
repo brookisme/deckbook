@@ -86,6 +86,13 @@ body {
   min-height: 100vh;
   transition: grid-template-columns 0.2s ease;
 }
+/* Each part names its column, so a part an edition leaves out (a PDF edition has no search
+   results) leaves its column empty instead of shifting the later panels into it. */
+.sidebar { grid-column: 1; }
+.main { grid-column: 2; }
+.search-panel { grid-column: 3; }
+.comments-panel { grid-column: 4; }
+.notes-panel { grid-column: 5; }
 body.sidebar-closed .layout { --sidebar-col: 0px; }
 body.panel-closed .layout { --panel-col: 0px; }
 body.notes-closed .layout { --notes-col: 0px; }
@@ -172,7 +179,7 @@ body.resizing-panel .layout, body.resizing-panel .panel-resizer { transition: no
    Keep this width in step with NARROW_LAYOUT_QUERY in book.js. */
 @media (max-width: 1100px) {
   .layout { grid-template-columns: minmax(0, 1fr); transition: none; }
-  .main { padding: 0 1.25rem 3rem; }
+  .main { grid-column: 1; padding: 0 1.25rem 3rem; }
   .sidebar, .comments-panel {
     position: fixed; top: 0; bottom: 0; height: auto; z-index: 40;
     transition: transform 0.2s ease, visibility 0s linear 0s;
