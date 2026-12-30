@@ -47,6 +47,9 @@ Select text on a page, then use the same toolbar as on other pages: **+ Comment*
   text and its surroundings. A comment whose text is gone, for example after the PDF was
   replaced, is shown as orphaned and is kept.
 - **→ Note** inserts the selected text into your note.
+- **Its own note.** Give the edition `notes_file: smith-2020-notes.md` and its notes panel opens
+  that file in the notes folder, while the other editions keep theirs. Any edition can take
+  this key.
 - **Link → Note** inserts a link to the page, `[p. 12](#reading:p12)`. In the rendered note, on
   any edition, the link opens the PDF edition at that page, or scrolls to it if you are there.
 
