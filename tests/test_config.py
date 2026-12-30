@@ -132,6 +132,17 @@ def test_pdf_edition() -> None:
     assert project.source_dir(edition).name == 'Smith 2020.PDF'
 
 
+def test_edition_notes_file() -> None:
+    project = parse({'title': 'T', 'editions': [
+        {'id': 'book'}, {'id': 'reading', 'layout': 'pdf', 'source': 'smith.pdf',
+                         'notes_file': 'smith-notes.md'}]})
+    assert project.edition('book').notes_file == ''
+    assert project.edition('reading').notes_file == 'smith-notes.md'
+    for bad in ('notes/smith.md', 'smith.txt', '../smith.md'):
+        with pytest.raises(ConfigError, match='notes_file'):
+            parse({'title': 'T', 'editions': [{'id': 'book', 'notes_file': bad}]})
+
+
 def test_load_project_reads_a_folder_or_file(tmp_path: Path) -> None:
     (tmp_path / 'deckbook.yaml').write_text('title: T\neditions:\n  - id: a\n')
     assert load_project(tmp_path).root == tmp_path.resolve()
