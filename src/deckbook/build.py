@@ -501,6 +501,7 @@ def _edition_template(project: Project, edition: Edition, template: str,
         '{{root}}': root,
         '{{store}}': project.storage_key,
         '{{edition}}': edition.id,
+        '{{notes_file}}': html.escape(edition.notes_file),
         '{{pdf_editions}}': html.escape(json.dumps(
             {e.id: f'{e.path}/' if e.path else '' for e in project.editions
              if e.layout == 'pdf'})),
